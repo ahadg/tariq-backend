@@ -82,15 +82,22 @@ Reading `/sync` works for any signed-in user, so someone whose Plus lapsed can s
 
 ## Run locally
 
-Needs Node 22+, Postgres and Redis (for example `brew install postgresql@17 redis`).
+Postgres and Redis run in Docker. The API runs with Node directly, so it restarts on every save, which is much faster than rebuilding an image each time.
 
 ```bash
-cp .env.example .env        # set DATABASE_URL, JWT_SECRET, ALLOW_DEV_LOGIN=true
+docker compose -f docker-compose.dev.yml up -d   # Postgres + Redis only
+cp .env.example .env
+# in .env: DATABASE_URL=postgresql://tariq:tariq@localhost:5433/tariq
+#          REDIS_URL=redis://localhost:6380
+#          JWT_SECRET=anything-long   ALLOW_DEV_LOGIN=true
+# (ports 5433/6380 so they don't clash with a Postgres or Redis already on your Mac)
 npm install
 npx prisma migrate dev      # creates the tables
 npm run start:dev
 curl localhost:3000/health
 ```
+
+To try the full production setup on your Mac instead (API in Docker too, behind Caddy), use `docker compose up --build` with the main `docker-compose.yml`. It has no auto-reload.
 
 With `ALLOW_DEV_LOGIN=true`, `POST /v1/auth/dev {"subject":"me"}` signs in without Apple or Google (never in production). Add `"plus": true` to give that user Tariq Plus that never expires, so you can test sync and friend streaks without a store purchase. The same `subject` always signs in as the same user; use two subjects (for example `"zayd"` and `"ahad"`) to test buddies. Both are switched off when `ALLOW_DEV_LOGIN` isn't `true` or `NODE_ENV` is `production`.
 
