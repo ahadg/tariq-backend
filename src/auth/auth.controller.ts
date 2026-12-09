@@ -6,7 +6,6 @@ import { AuthService } from './auth.service';
 import { AppleSignInDto, DevSignInDto, GoogleSignInDto, RefreshDto } from './dto';
 import { IdentityVerifier } from './identity-verifier.service';
 
-// Sign-in is only needed for Tariq Plus. Free users never call these.
 @Controller('auth')
 @Throttle({ default: { limit: 20, ttl: 60_000 } })
 export class AuthController {
@@ -14,7 +13,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly verify: IdentityVerifier,
     private readonly entitlements: EntitlementService,
-  ) {}
+  ) { }
 
   @Post('apple')
   async apple(@Body() dto: AppleSignInDto) {

@@ -103,6 +103,10 @@ With `ALLOW_DEV_LOGIN=true`, `POST /v1/auth/dev {"subject":"me"}` signs in witho
 
 To change the data model: edit `prisma/schema.prisma`, then `npx prisma migrate dev --name <what-changed>`.
 
+### Postman
+
+Import `tariq-api.postman_collection.json` and run the folders from top to bottom (or click **Run collection**). The dev sign-in requests save the tokens, the invite code and the buddy id for the later requests. Change `baseUrl` under the collection's Variables to test the VPS.
+
 ## Deploy on the VPS
 
 ```bash
