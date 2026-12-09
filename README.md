@@ -1,0 +1,135 @@
+# Tariq backend
+
+One NestJS app with Postgres and Redis, made to run on one VPS with Docker Compose.
+
+**Who uses it:** only Tariq Plus members. Free users keep everything on the phone and the app makes no calls here. Plus members sign in with Apple or Google and get cloud backup and sync across devices.
+
+**No points:** the server stores what the app already stores (goals, Khatam, Hifz and so on). It never computes or returns a score.
+
+## What's inside
+
+| Module | What it does |
+|---|---|
+| `auth` | Sign in with Apple / Google. Returns a 15-minute access token (JWT) and a 60-day refresh token that rotates on every use. A reused refresh token signs the user out everywhere. |
+| `billing` | Tariq Plus status from RevenueCat (webhook + on-demand check). `PlusGuard` closes Plus-only endpoints. |
+| `sync` | Cloud copy of the app's AsyncStorage keys, one JSON row per key, with versions so two devices can't overwrite each other. |
+| `users` | Profile (name and time zone), push devices, notification settings, and `DELETE /v1/me` to delete the account (the App Store requires this). |
+| `buddies` | Friend streaks (Plus on both sides): invites, buddy pairs and their shared deeds, done marks, and the reminder pushes. |
+| `push` | Sends Expo push notifications and forgets phones that uninstalled the app. |
+| `health` | `GET /health` checks Postgres and Redis. |
+
+**Postgres** is the record: `User`, `Identity`, `RefreshToken`, `Subscription`, `SyncItem` (see `prisma/schema.prisma`).
+**Redis** only holds things that can be rebuilt. For now that's the Plus status cache (5 minutes). Live counts and presence come in phase 2.
+
+## API
+
+All routes are under `/v1` except `/health`. Send `Authorization: Bearer <accessToken>` where noted.
+
+| Method | Path | Auth | Body → Response |
+|---|---|---|---|
+| POST | `/auth/apple` | – | `{ identityToken, deviceName? }` → `{ accessToken, refreshToken, userId }` |
+| POST | `/auth/google` | – | `{ idToken, deviceName? }` → same |
+| POST | `/auth/refresh` | – | `{ refreshToken }` → a new pair |
+| POST | `/auth/logout` | – | `{ refreshToken }` → 204 |
+| GET | `/me` | token | `{ id, identities, plus: { active, expiresAt } }` |
+| DELETE | `/me` | token | 204, deletes the account and all synced data |
+| POST | `/billing/refresh` | token | Re-checks Plus with RevenueCat → `{ active, expiresAt }` |
+| POST | `/billing/revenuecat` | webhook secret | RevenueCat webhook |
+| PUT | `/me/profile` | token | `{ displayName?, timezone? }` (IANA, e.g. `Asia/Karachi`; send on every launch) |
+| GET / PUT | `/me/notifications` | token | `{ friendDone, atRisk, atRiskTime: "21:30", morning, morningTime: "08:00", sound, shareMode: "ask" \| "auto" }` (PUT takes any subset) |
+| POST | `/me/notifications/test` | token | `{ kind: "friendDone" \| "atRisk" \| "morning" }` sends that push to your own phones now |
+| POST | `/me/devices` | token | `{ token: "ExponentPushToken[...]", platform? }` → 204 |
+| DELETE | `/me/devices/:token` | token | 204 (on sign-out) |
+| GET | `/buddies` | token + Plus | `{ today, buddies: [{ id, friend: { id, name }, deeds: [{ deed, current, best, meToday, friendToday }] }] }` |
+| POST | `/buddies/invites` | token + Plus | `{ deeds: ["prayer","tasbih",...] }` → `{ code, deeds, expiresAt }` (8 letters, 7 days) |
+| POST | `/buddies/invites/:code/accept` | token + Plus | → the new buddy, same shape as in `GET /buddies`. `403 FRIEND_NOT_PLUS` if the inviter's Plus lapsed |
+| PATCH | `/buddies/:id` | token + Plus | `{ deeds: [...] }` → the buddy |
+| DELETE | `/buddies/:id` | token + Plus | 204 |
+| PUT | `/deeds` | token + Plus | `{ deed, done: true \| false, day: "YYYY-MM-DD" }` (the phone's date, today or yesterday) |
+| GET | `/sync?since=<serverTime>` | token | `{ serverTime, items: [{ key, version, data, updatedAt }] }` |
+| PUT | `/sync` | token + Plus | `{ items: [{ key, baseVersion, data }] }` → `{ saved, conflicts }` |
+
+Reading `/sync` works for any signed-in user, so someone whose Plus lapsed can still restore their data. Writing needs active Plus (`403 { code: "PLUS_REQUIRED" }`).
+
+### How the app should sync
+
+1. Only progress is backed up. The server accepts these AsyncStorage keys and refuses the rest (the list is `SYNCED_KEYS` in `src/sync/sync.service.ts`):
+   - **Synced:** `tariq.goals.v1`, `tariq.hifz.v1`, `tariq.devotion.v1`, `tariq.khatam.v1`, `tariq.prayers.v1`, `tariq.tahajjud.v1`, `tariq.jannah.v1`, `tariq.darajat.v1`, `tariq.tasbih.v1`
+   - **Stay on the phone:** all settings (`azkarSettings`, `goalSettings`, `jannahSettings`, `reader`, `sakinah`, `translationLang`), `entitlement`, `social`, `testMode`
+   - Before pushing, the app should drop device-only fields from a synced key, such as audio `downloads` in `devotion` and scheduled notification ids.
+2. On launch (Plus only): `GET /v1/sync?since=<last serverTime>`, apply the items and remember each key's `version`.
+3. When a key changes, wait a few seconds (debounce), then `PUT /v1/sync` with `baseVersion` = the version you last saw (0 for a new key).
+4. A key in `conflicts` was changed on another device: merge it with the local copy (or take the server copy), then push again with the returned `version`.
+5. Limits: 64 keys per user, 512 KB per key, 32 keys per request.
+
+### RevenueCat
+
+- After sign-in, call `Purchases.logIn(userId)` with the `userId` from `/auth/*`, so webhooks name our user.
+- In RevenueCat, add a webhook to `https://<API_DOMAIN>/v1/billing/revenuecat` and set its Authorization header to `REVENUECAT_WEBHOOK_SECRET`.
+- Set `PLUS_ENTITLEMENT_ID` to the entitlement id you use for Tariq Plus.
+- After a purchase or restore, the app calls `POST /v1/billing/refresh` so Plus works right away (needs `REVENUECAT_API_KEY`).
+
+### Friend streaks
+
+- Deeds: `prayer` (all five), `tahajjud`, `tasbih`, `quran`, `azkar`. Only done or not done is stored, never amounts or times, and a buddy only sees the deeds you share with them.
+- A day counts when both buddies did the deed on their own local date. A streak stays alive through today until midnight, so `current` already shows yesterday's streak in the morning.
+- Pushes:
+  1. **Friend did it:** when you mark a shared deed, each buddy who hasn't done it yet gets one push (once per deed per day).
+  2. **Streak at risk:** at each user's `atRiskTime`, one push listing their live streaks still missing today.
+  3. **Morning:** at `morningTime`, which streaks were kept yesterday and which ended.
+  The server checks each user's settings before every push. The scheduler runs every minute and uses a Redis lock, so it's safe with more than one API container.
+- Pushes use the Android channel id `buddies`. Create it in the app.
+
+## Run locally
+
+Needs Node 22+, Postgres and Redis (for example `brew install postgresql@17 redis`).
+
+```bash
+cp .env.example .env        # set DATABASE_URL, JWT_SECRET, ALLOW_DEV_LOGIN=true
+npm install
+npx prisma migrate dev      # creates the tables
+npm run start:dev
+curl localhost:3000/health
+```
+
+With `ALLOW_DEV_LOGIN=true`, `POST /v1/auth/dev {"subject":"me"}` signs in without Apple or Google (never in production). Add `"plus": true` to give that user Tariq Plus that never expires, so you can test sync and friend streaks without a store purchase. The same `subject` always signs in as the same user; use two subjects (for example `"zayd"` and `"ahad"`) to test buddies. Both are switched off when `ALLOW_DEV_LOGIN` isn't `true` or `NODE_ENV` is `production`.
+
+To change the data model: edit `prisma/schema.prisma`, then `npx prisma migrate dev --name <what-changed>`.
+
+## Deploy on the VPS
+
+```bash
+# once: install Docker, point API_DOMAIN's DNS at the VPS, open ports 80 and 443
+git clone <repo> /opt/tariq-backend && cd /opt/tariq-backend
+cp .env.example .env && nano .env      # real secrets, ALLOW_DEV_LOGIN=false
+docker compose up -d --build
+curl https://$API_DOMAIN/health
+```
+
+Updating: `git pull && docker compose up -d --build api`. New migrations run when the API starts.
+
+Memory (12 GB VPS): Postgres gets 3 GB of shared buffers, Redis is capped at 1 GB and the API at 1.5 GB. The rest is OS file cache, which Postgres also uses. On a 24 GB VPS, double the Postgres values in `docker-compose.yml` and give Redis 2 GB.
+
+Provider snapshots are not a replacement for the nightly backup: they live with the same provider and are taken while Postgres is writing.
+
+## Backups
+
+`scripts/backup.sh` dumps Postgres every night and sends it off the server with [restic](https://restic.net) (Backblaze B2 or any S3). It keeps 7 daily, 4 weekly and 6 monthly copies. Add it to cron:
+
+```
+15 3 * * * cd /opt/tariq-backend && ./scripts/backup.sh >> /var/log/tariq-backup.log 2>&1
+```
+
+Restore:
+
+```bash
+restic restore latest --tag tariq-db --target /tmp/restore
+docker compose exec -T postgres pg_restore -U tariq -d tariq --clean --if-exists < /tmp/restore/opt/tariq-backend/backups/<file>.dump
+```
+
+Test a restore once before launch. Redis isn't backed up because it holds nothing that can't be rebuilt.
+
+## Next phases
+
+- **Phase 2:** daily activity (prayer, Quran, tasbih, azkar, tahajjud) and streaks for friends, live counts and presence in Redis.
+- **Phase 3:** friends, posts and chat over WebSocket, Expo push for messages.

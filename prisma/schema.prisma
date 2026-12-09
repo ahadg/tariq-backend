@@ -1,0 +1,155 @@
+// Tariq backend data model.
+// Free users never reach the server: everything here belongs to people who
+// signed in for Tariq Plus. There is no score or points column anywhere, on purpose.
+
+generator client {
+  provider = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String         @id @default(uuid()) @db.Uuid
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  identities   Identity[]
+  sessions     RefreshToken[]
+  subscription Subscription?
+  syncItems    SyncItem[]
+
+  /// Shown to buddies, e.g. "Zayd". Nothing else about a user is shared.
+  displayName String?
+  /// IANA time zone, e.g. "Asia/Karachi". Days and reminder times use it.
+  timezone    String  @default("UTC")
+
+  devices       Device[]
+  notifications NotificationSettings?
+  deedDays      DeedDay[]
+  invites       BuddyInvite[]
+  pairsAsA      BuddyPair[] @relation("pairA")
+  pairsAsB      BuddyPair[] @relation("pairB")
+}
+
+/// A sign-in method linked to a user (Apple or Google).
+model Identity {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider  String // "apple" | "google"
+  subject   String // the provider's stable user id ("sub")
+  email     String?
+  createdAt DateTime @default(now())
+
+  @@unique([provider, subject])
+  @@index([userId])
+}
+
+/// Opaque refresh tokens, stored as SHA-256 hashes and rotated on every use.
+model RefreshToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  deviceName String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+}
+
+/// Tariq Plus status, kept up to date by RevenueCat webhooks.
+model Subscription {
+  userId     String    @id @db.Uuid
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId  String?
+  store      String?
+  /// null means a lifetime purchase that never expires.
+  expiresAt  DateTime?
+  active     Boolean   @default(false)
+  lastEvent  String?
+  updatedAt  DateTime  @updatedAt
+}
+
+/// One row per AsyncStorage key the app syncs (e.g. "tariq.goals.v1").
+/// `version` goes up by one on every write; a write must name the version it
+/// was based on, so two devices can't silently overwrite each other.
+model SyncItem {
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key       String
+  version   Int      @default(1)
+  data      Json
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, key])
+  @@index([userId, updatedAt])
+}
+
+/// An Expo push token for one of the user's phones.
+model Device {
+  token     String   @id
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform  String?
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+/// What the server may notify this user about. The server always checks this before a push.
+model NotificationSettings {
+  userId      String   @id @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  friendDone  Boolean  @default(true) // "Zayd finished tasbih, your turn"
+  atRisk      Boolean  @default(true) // "your streak ends at midnight"
+  atRiskTime  String   @default("21:30") // HH:MM, user's local time
+  morning     Boolean  @default(true) // "streak kept / ended" next morning
+  morningTime String   @default("08:00")
+  sound       Boolean  @default(true)
+  /// App-side choice for sharing prayers after Isha: "ask" or "auto". Stored so it follows the user.
+  shareMode   String   @default("ask")
+  updatedAt   DateTime @updatedAt
+}
+
+/// "I did this deed on this day." Only done or not done: no amounts, no times.
+/// `day` is the user's local date, "YYYY-MM-DD".
+model DeedDay {
+  userId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deed   String // prayer | tahajjud | tasbih | quran | azkar
+  day    String
+
+  @@id([userId, deed, day])
+}
+
+/// A short code one user shares so a friend can become their buddy.
+model BuddyInvite {
+  code      String   @id
+  fromId    String   @db.Uuid
+  from      User     @relation(fields: [fromId], references: [id], onDelete: Cascade)
+  deeds     String[]
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([fromId])
+}
+
+/// Two buddies and the deeds they keep streaks on together. userAId < userBId.
+model BuddyPair {
+  id        String   @id @default(uuid()) @db.Uuid
+  userAId   String   @db.Uuid
+  userA     User     @relation("pairA", fields: [userAId], references: [id], onDelete: Cascade)
+  userBId   String   @db.Uuid
+  userB     User     @relation("pairB", fields: [userBId], references: [id], onDelete: Cascade)
+  deeds     String[]
+  createdAt DateTime @default(now())
+
+  @@unique([userAId, userBId])
+  @@index([userBId])
+}
