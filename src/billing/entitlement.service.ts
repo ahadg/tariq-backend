@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { metric } from '../common/metrics';
 
 export type PlusStatus = { active: boolean; expiresAt: string | null };
 
@@ -75,6 +76,7 @@ export class EntitlementService {
     const active = e.type === 'EXPIRATION' ? false : GRANTS.has(e.type) ? true : undefined;
     if (active === undefined) return; // e.g. TEST, SUBSCRIBER_ALIAS: nothing to change
     const expiresAt = e.expiration_at_ms ? new Date(e.expiration_at_ms) : null;
+    metric('billing.event', { type: e.type });
     for (const { id } of users) {
       await this.save(id, { active, expiresAt, productId: e.product_id ?? null, store: e.store ?? null, lastEvent: e.type });
     }

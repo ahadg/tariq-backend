@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, PayloadTooLargeException } from '@nest
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { SyncPushItem } from './dto';
+import { metric } from '../common/metrics';
 
 export const MAX_KEYS_PER_USER = 64;
 export const MAX_ITEM_BYTES = 512 * 1024;
@@ -76,6 +77,8 @@ export class SyncService {
       if (current) conflicts.push(out(current));
       else conflicts.push({ key: it.key, version: 0, data: null, updatedAt: new Date(0).toISOString() });
     }
+    if (saved.length) metric('sync.saved');
+    if (conflicts.length) metric('sync.conflict');
     return { saved, conflicts };
   }
 }

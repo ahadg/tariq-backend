@@ -7,6 +7,7 @@ import { PushService } from '../push/push.service';
 import { LiveService } from '../live/live.service';
 import { RedisService } from '../redis/redis.service';
 import { RelationsService } from '../social/relations.service';
+import { metric } from '../common/metrics';
 import { DEED_DONE, DEED_NAME, type Deed } from './deeds';
 import { streakOf } from './streak';
 
@@ -57,6 +58,7 @@ export class BuddiesService {
       update: { deeds: invite.deeds },
     });
     await this.prisma.buddyInvite.delete({ where: { code: invite.code } });
+    metric('buddy.paired');
     return this.view(userId, pair.id);
   }
 
@@ -143,6 +145,7 @@ export class BuddiesService {
       return { deed, day, done };
     }
     const created = await this.prisma.deedDay.createMany({ data: [{ userId, deed, day }], skipDuplicates: true });
+    if (created.count === 1) metric('deed.done', { deed });
     if (created.count === 1 && day === today) {
       await this.live.moment(deed);
       await this.tellBuddies(userId, nameOf(me.displayName), deed, today);
@@ -180,6 +183,7 @@ export class BuddiesService {
       });
     }
     await this.push.send(messages);
+    for (const _ of messages) metric('push.friendDone');
   }
 
   // ---- scheduled reminders ----

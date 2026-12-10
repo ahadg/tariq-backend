@@ -130,6 +130,23 @@ With `ALLOW_DEV_LOGIN=true`, `POST /v1/auth/dev {"subject":"me"}` signs in witho
 
 To change the data model: edit `prisma/schema.prisma`, then `npx prisma migrate dev --name <what-changed>`.
 
+### Sentry
+
+Set `SENTRY_DSN` in `.env` to turn it on (empty = off). What you get:
+
+- **Errors:** crashes and unexpected 500s, tagged with the user's id (never their name or email). Normal answers like 401 or 403 aren't sent.
+- **Performance (Traces):** each request's timing, broken down into Postgres queries, Redis calls and outgoing calls (Expo, RevenueCat). All requests in development, 10% in production (`SENTRY_TRACES_SAMPLE_RATE`). Health checks and `/v1/live` are never traced, since every phone polls them.
+- **Profiling:** CPU profiles of traced requests, showing which functions were slow (`SENTRY_PROFILE_SAMPLE_RATE`, default 1 = every traced request).
+- **Logs:** everything the API logs at info, warn and error level, searchable next to errors and traces.
+- **Metrics:** counts of deeds marked, buddy pairings, chat messages, posts, sync saves and conflicts, pushes sent and failed, and RevenueCat events. Counts only: no ids or content.
+- **Crons:** the buddy reminder job checks in every 5 minutes; Sentry alerts you if a run fails, runs over 4 minutes or doesn't happen.
+
+IPs, headers, cookies and request bodies (tokens, chat messages, posts) are stripped before anything leaves the server.
+
+To check it works, run with `ALLOW_DEV_LOGIN=true` and open `http://localhost:3000/v1/health/debug-sentry`: a test error should appear in Sentry within a minute.
+
+The free plan has monthly limits on errors, spans, logs and profiles. If you get near them, lower `SENTRY_TRACES_SAMPLE_RATE` (for example to 0.02) first.
+
 ### Postman
 
 Import `tariq-api.postman_collection.json` and run the folders from top to bottom (or click **Run collection**). The dev sign-in requests save the tokens, the invite code and the buddy id for the later requests. Change `baseUrl` under the collection's Variables to test the VPS.

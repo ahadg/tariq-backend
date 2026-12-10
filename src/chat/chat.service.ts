@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { RelationsService } from '../social/relations.service';
+import { metric } from '../common/metrics';
 import { ChatGateway } from './chat.gateway';
 
 const nameOf = (n?: string | null) => n || 'Tariq member';
@@ -60,6 +61,7 @@ export class ChatService {
     const pair = await this.pairOrThrow(userId, friendId);
     if (await this.rel.isBlocked(userId, friendId)) throw new ForbiddenException();
     const m = await this.prisma.message.create({ data: { pairId: pair.id, senderId: userId, text: text.trim() } });
+    metric('chat.message');
     // Sending counts as reading the chat up to now.
     await this.prisma.buddyPair.update({ where: { id: pair.id }, data: pair.userAId === userId ? { readAtA: m.createdAt } : { readAtB: m.createdAt } });
 

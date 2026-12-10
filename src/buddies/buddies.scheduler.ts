@@ -1,10 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import * as Sentry from '@sentry/nestjs';
 import { localDay } from '../common/time';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService, type PushMessage } from '../push/push.service';
 import { RedisService } from '../redis/redis.service';
 import { BuddiesService } from './buddies.service';
+import { metric } from '../common/metrics';
 
 /** How often the scheduler runs. A reminder set for 21:32 goes out at the
  *  21:35 run, so it can be up to this many minutes late. */
@@ -29,12 +31,15 @@ export class BuddiesScheduler {
     // Only one API container runs each slot, if we ever run more than one.
     const slot = new Date().toISOString().slice(0, 16);
     if (!(await this.redis.set(`cron:buddies:${slot}`, '1', 'EX', 10 * 60, 'NX').catch(() => null))) return;
-    try {
-      await this.run('atRisk');
-      await this.run('morning');
-    } catch (e) {
-      this.log.error(`buddy reminders failed: ${(e as Error).message}`);
-    }
+    // Sentry Crons: alerts you if a run fails, takes too long, or doesn't happen.
+    await Sentry.withMonitor(
+      'buddy-reminders',
+      async () => {
+        await this.run('atRisk');
+        await this.run('morning');
+      },
+      { schedule: { type: 'crontab', value: `*/${EVERY_MINUTES} * * * *` }, checkinMargin: 2, maxRuntime: 4 },
+    ).catch((e: Error) => this.log.error(`buddy reminders failed: ${e.message}`));
   }
 
   private async run(kind: 'atRisk' | 'morning') {
@@ -65,6 +70,7 @@ export class BuddiesScheduler {
       if (m) messages.push(m);
     }
     await this.push.send(messages);
+    for (const _ of messages) metric(`push.${kind}`);
     if (messages.length) this.log.log(`${kind}: sent ${messages.length}`);
   }
 }

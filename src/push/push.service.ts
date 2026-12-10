@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { metric } from '../common/metrics';
 
 export type PushMessage = { userId: string; title: string; body: string; data?: Record<string, unknown> };
 
@@ -48,6 +49,8 @@ export class PushService {
         const body = (await res.json().catch(() => ({}))) as { data?: { status: string; details?: { error?: string } }[] };
         // Forget phones that uninstalled the app or turned notifications off for good.
         const dead = (body.data ?? []).map((t, j) => (t.details?.error === 'DeviceNotRegistered' ? batch[j].to : null)).filter((t): t is string => !!t);
+        const failed = (body.data ?? []).filter((t) => t.status === 'error').length;
+        if (failed) metric('push.failed');
         if (dead.length) await this.prisma.device.deleteMany({ where: { token: { in: dead } } });
       } catch (e) {
         this.log.warn(`Expo push failed: ${(e as Error).message}`);

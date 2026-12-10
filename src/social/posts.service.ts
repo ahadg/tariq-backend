@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { PrismaService } from '../prisma/prisma.service';
 import { RelationsService } from './relations.service';
 import type { CreatePostDto } from './dto';
+import { metric } from '../common/metrics';
 
 const KINDS = ['ameen', 'jazak', 'mashallah'] as const;
 const nameOf = (n?: string | null) => n || 'Tariq member';
@@ -34,6 +35,7 @@ export class PostsService {
       data: { userId, kind: dto.kind, text: dto.text.trim(), visibility: dto.visibility ?? 'friends' },
       include: { user: { select: { displayName: true } }, _count: { select: { comments: true } } },
     });
+    metric('post.created', { kind: dto.kind, visibility: post.visibility });
     return (await this.decorate(userId, [post]))[0];
   }
 

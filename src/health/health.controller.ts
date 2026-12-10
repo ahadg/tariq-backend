@@ -1,4 +1,5 @@
-import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
+import { Controller, Get, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { env } from '../config/env';
 import { SkipThrottle } from '@nestjs/throttler';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
@@ -20,5 +21,12 @@ export class HealthController {
     ]);
     if (db !== 'up') throw new ServiceUnavailableException({ db, redis: cache });
     return { status: 'ok', db, redis: cache };
+  }
+
+  /** Dev only (ALLOW_DEV_LOGIN): throws on purpose to check Sentry receives errors. */
+  @Get('debug-sentry')
+  debugSentry() {
+    if (!env.allowDevLogin) throw new NotFoundException();
+    throw new Error('Tariq backend: test error for Sentry');
   }
 }
