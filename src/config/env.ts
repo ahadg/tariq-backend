@@ -1,3 +1,6 @@
+// Loads .env for local development. In Docker the variables are already set, and .env is not in the image.
+import 'dotenv/config';
+
 // Reads and checks environment variables once at startup, so a missing secret
 // fails the boot instead of the first request.
 function required(name: string): string {
