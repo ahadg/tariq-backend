@@ -21,6 +21,8 @@ services:
     env_file: .env
     environment:
       NODE_ENV: production
+      # Let Node use most of the container's 3 GB (open chat sockets live in memory).
+      NODE_OPTIONS: --max-old-space-size=2560
       DATABASE_URL: postgresql://tariq:${POSTGRES_PASSWORD}@postgres:5432/tariq
       REDIS_URL: redis://redis:6379
     depends_on:
@@ -28,7 +30,7 @@ services:
       redis: { condition: service_healthy }
     deploy:
       resources:
-        limits: { memory: 1536m }
+        limits: { memory: 3g }
 
   postgres:
     image: postgres:17-alpine

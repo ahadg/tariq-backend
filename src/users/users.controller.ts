@@ -8,7 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { RedisService } from '../redis/redis.service';
 
-const DEFAULT_SETTINGS = { friendDone: true, atRisk: true, atRiskTime: '21:30', morning: true, morningTime: '08:00', sound: true, shareMode: 'ask' };
+const DEFAULT_SETTINGS = { friendDone: true, atRisk: true, atRiskTime: '21:30', morning: true, morningTime: '08:00', messages: true, sound: true, shareMode: 'ask' };
 
 @Controller('me')
 @UseGuards(JwtGuard)

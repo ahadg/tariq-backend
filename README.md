@@ -16,10 +16,13 @@ One NestJS app with Postgres and Redis, made to run on one VPS with Docker Compo
 | `users` | Profile (name and time zone), push devices, notification settings, and `DELETE /v1/me` to delete the account (the App Store requires this). |
 | `buddies` | Friend streaks (Plus on both sides): invites, buddy pairs and their shared deeds, done marks, and the reminder pushes. |
 | `push` | Sends Expo push notifications and forgets phones that uninstalled the app. |
+| `social` | What friends see on your profile, friends' profiles, block and report, and the posts feed with reactions and comments. |
+| `chat` | One chat per pair of friends: REST to send and read, a socket.io connection for live updates and online status, and a push when the friend isn't in the app. |
+| `live` | "1,284 reciting azkar" counts and anonymous moments ("Someone just finished their tasbih"), kept only in Redis. |
 | `health` | `GET /health` checks Postgres and Redis. |
 
 **Postgres** is the record: `User`, `Identity`, `RefreshToken`, `Subscription`, `SyncItem` (see `prisma/schema.prisma`).
-**Redis** only holds things that can be rebuilt. For now that's the Plus status cache (5 minutes). Live counts and presence come in phase 2.
+**Redis** only holds things that can be rebuilt: the Plus status cache (5 minutes), live counts and moments, who's online, push de-duplication and the scheduler lock.
 
 ## API
 
@@ -36,7 +39,7 @@ All routes are under `/v1` except `/health`. Send `Authorization: Bearer <access
 | POST | `/billing/refresh` | token | Re-checks Plus with RevenueCat → `{ active, expiresAt }` |
 | POST | `/billing/revenuecat` | webhook secret | RevenueCat webhook |
 | PUT | `/me/profile` | token | `{ displayName?, timezone? }` (IANA, e.g. `Asia/Karachi`; send on every launch) |
-| GET / PUT | `/me/notifications` | token | `{ friendDone, atRisk, atRiskTime: "21:30", morning, morningTime: "08:00", sound, shareMode: "ask" \| "auto" }` (PUT takes any subset) |
+| GET / PUT | `/me/notifications` | token | `{ friendDone, atRisk, atRiskTime: "21:30", morning, morningTime: "08:00", messages, sound, shareMode: "ask" \| "auto" }` (PUT takes any subset) |
 | POST | `/me/notifications/test` | token | `{ kind: "friendDone" \| "atRisk" \| "morning" }` sends that push to your own phones now |
 | POST | `/me/devices` | token | `{ token: "ExponentPushToken[...]", platform? }` → 204 |
 | DELETE | `/me/devices/:token` | token | 204 (on sign-out) |
@@ -46,6 +49,23 @@ All routes are under `/v1` except `/health`. Send `Authorization: Bearer <access
 | PATCH | `/buddies/:id` | token + Plus | `{ deeds: [...] }` → the buddy |
 | DELETE | `/buddies/:id` | token + Plus | 204 |
 | PUT | `/deeds` | token + Plus | `{ deed, done: true \| false, day: "YYYY-MM-DD" }` (the phone's date, today or yesterday) |
+| PUT | `/me/public` | token + Plus | `{ status?, interests?, shares?, stats? }` what friends see. Stats whose share is off are dropped |
+| GET | `/friends/:id` | token + Plus | A friend's name, online, status, interests, shares and stats. 404 if not friends |
+| POST / DELETE | `/users/:id/block` | token + Plus | Block (also ends the friendship) / unblock |
+| GET | `/blocks` | token + Plus | Users you blocked |
+| POST | `/reports` | token + Plus | `{ targetType: user \| post \| comment \| message, targetId, reason? }` |
+| GET | `/posts?scope=friends\|ummah&before=&limit=` | token + Plus | `{ posts: [{ id, author: { id, name }, kind, text, visibility, createdAt, reactions: { ameen, jazak, mashallah }, myReactions, comments, mine }] }` |
+| POST | `/posts` | token + Plus | `{ kind: reflection \| dua \| milestone, text, visibility?: friends \| ummah }` (10 an hour) |
+| DELETE | `/posts/:id` | token + Plus | Your own post |
+| POST | `/posts/:id/reactions` | token + Plus | `{ kind: ameen \| jazak \| mashallah }` toggles it, returns the post |
+| GET / POST | `/posts/:id/comments` | token + Plus | List / `{ text }` |
+| DELETE | `/comments/:id` | token + Plus | Your comment, or any comment on your post |
+| GET | `/chats` | token + Plus | `[{ friend: { id, name, online }, lastMessage, unread }]` |
+| GET | `/chats/:friendId/messages?before=&limit=` | token + Plus | `[{ id, from: me \| them, text, createdAt }]`, oldest first |
+| POST | `/chats/:friendId/messages` | token + Plus | `{ text }` |
+| POST | `/chats/:friendId/read` | token + Plus | Marks the chat read |
+| GET | `/live` | – | `{ counts: { prayer, quran, tasbih, azkar, tahajjud }, moments: [{ activity, text, at }] }`, cached 10 s |
+| PUT | `/live/presence` | token + Plus | `{ activity, active? }` every minute while on that screen; `active: false` when leaving |
 | GET | `/sync?since=<serverTime>` | token | `{ serverTime, items: [{ key, version, data, updatedAt }] }` |
 | PUT | `/sync` | token + Plus | `{ items: [{ key, baseVersion, data }] }` → `{ saved, conflicts }` |
 
@@ -68,6 +88,13 @@ Reading `/sync` works for any signed-in user, so someone whose Plus lapsed can s
 - In RevenueCat, add a webhook to `https://<API_DOMAIN>/v1/billing/revenuecat` and set its Authorization header to `REVENUECAT_WEBHOOK_SECRET`.
 - Set `PLUS_ENTITLEMENT_ID` to the entitlement id you use for Tariq Plus.
 - After a purchase or restore, the app calls `POST /v1/billing/refresh` so Plus works right away (needs `REVENUECAT_API_KEY`).
+
+### Friends, posts and chat
+
+- Friends are made with the same invite code as buddies: `POST /buddies/invites { deeds: [] }` makes plain friends, and `PATCH /buddies/:id` adds shared deeds later. `GET /buddies` is the friends list.
+- There is no "people nearby" or masjid search: that needs the user's location, so it's left out until you decide how to handle it.
+- Live updates: connect socket.io to the API with path `/ws` and `auth: { token: <accessToken> }` (Plus only). Events: `message { friendId, message }` and `read { friendId, at }`. While a socket is open the user shows as online and gets no message pushes.
+- Reports land in the `Report` table. Check it regularly (for example in Prisma Studio: `npx prisma studio`) until there's an admin screen.
 
 ### Friend streaks
 
@@ -119,7 +146,7 @@ curl https://$API_DOMAIN/health
 
 Updating: `git pull && docker compose up -d --build api`. New migrations run when the API starts.
 
-Memory (12 GB VPS): Postgres gets 3 GB of shared buffers, Redis is capped at 1 GB and the API at 1.5 GB. The rest is OS file cache, which Postgres also uses. On a 24 GB VPS, double the Postgres values in `docker-compose.yml` and give Redis 2 GB.
+Memory (12 GB VPS): Postgres gets 3 GB of shared buffers, Redis is capped at 1 GB and the API at 3 GB (about 2.5 GB of it for Node, enough for roughly 40,000 to 60,000 open chat sockets). The rest is OS file cache, which Postgres also uses. On a 24 GB VPS, double the Postgres values in `docker-compose.yml` and give Redis 2 GB.
 
 Provider snapshots are not a replacement for the nightly backup: they live with the same provider and are taken while Postgres is writing.
 
@@ -140,7 +167,7 @@ docker compose exec -T postgres pg_restore -U tariq -d tariq --clean --if-exists
 
 Test a restore once before launch. Redis isn't backed up because it holds nothing that can't be rebuilt.
 
-## Next phases
+## Not built yet
 
-- **Phase 2:** daily activity (prayer, Quran, tasbih, azkar, tahajjud) and streaks for friends, live counts and presence in Redis.
-- **Phase 3:** friends, posts and chat over WebSocket, Expo push for messages.
+- People nearby and masjids (needs location, see above).
+- An admin screen for reports.

@@ -33,6 +33,18 @@ model User {
   invites       BuddyInvite[]
   pairsAsA      BuddyPair[] @relation("pairA")
   pairsAsB      BuddyPair[] @relation("pairB")
+
+  /// What friends see on your profile: { status, interests, shares, stats }.
+  /// The app sends it; stats you don't share are never stored.
+  publicProfile Json?
+
+  posts     Post[]
+  comments  Comment[]
+  reactions Reaction[]
+  messages  Message[]
+  blocks    Block[]  @relation("blocker")
+  blockedBy Block[]  @relation("blocked")
+  reports   Report[]
 }
 
 /// A sign-in method linked to a user (Apple or Google).
@@ -110,6 +122,7 @@ model NotificationSettings {
   atRisk      Boolean  @default(true) // "your streak ends at midnight"
   atRiskTime  String   @default("21:30") // HH:MM, user's local time
   morning     Boolean  @default(true) // "streak kept / ended" next morning
+  messages    Boolean  @default(true) // a friend sent you a message
   morningTime String   @default("08:00")
   sound       Boolean  @default(true)
   /// App-side choice for sharing prayers after Isha: "ask" or "auto". Stored so it follows the user.
@@ -140,7 +153,8 @@ model BuddyInvite {
   @@index([fromId])
 }
 
-/// Two buddies and the deeds they keep streaks on together. userAId < userBId.
+/// Two friends. `deeds` are the streaks they keep together (empty = just friends).
+/// userAId < userBId. Also holds their chat's read markers.
 model BuddyPair {
   id        String   @id @default(uuid()) @db.Uuid
   userAId   String   @db.Uuid
@@ -149,7 +163,88 @@ model BuddyPair {
   userB     User     @relation("pairB", fields: [userBId], references: [id], onDelete: Cascade)
   deeds     String[]
   createdAt DateTime @default(now())
+  readAtA   DateTime @default(now())
+  readAtB   DateTime @default(now())
+  messages  Message[]
 
   @@unique([userAId, userBId])
   @@index([userBId])
+}
+
+/// A post on the community feed. "friends" posts are seen by friends only;
+/// "ummah" posts by every Tariq Plus member.
+model Post {
+  id         String     @id @default(uuid()) @db.Uuid
+  userId     String     @db.Uuid
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind       String // reflection | dua | milestone
+  text       String
+  visibility String     @default("friends") // friends | ummah
+  createdAt  DateTime   @default(now())
+  comments   Comment[]
+  reactions  Reaction[]
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+}
+
+model Comment {
+  id        String   @id @default(uuid()) @db.Uuid
+  postId    String   @db.Uuid
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([postId, createdAt])
+}
+
+/// One per user, post and kind (ameen | jazak | mashallah). Tapping again removes it.
+model Reaction {
+  postId String @db.Uuid
+  post   Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind   String
+
+  @@id([postId, userId, kind])
+}
+
+/// A chat message between two friends.
+model Message {
+  id        String    @id @default(uuid()) @db.Uuid
+  pairId    String    @db.Uuid
+  pair      BuddyPair @relation(fields: [pairId], references: [id], onDelete: Cascade)
+  senderId  String    @db.Uuid
+  sender    User      @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  text      String
+  createdAt DateTime  @default(now())
+
+  @@index([pairId, createdAt])
+}
+
+/// A blocked user can't befriend you, message you, or see your posts, and you don't see theirs.
+model Block {
+  blockerId String   @db.Uuid
+  blocker   User     @relation("blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId String   @db.Uuid
+  blocked   User     @relation("blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([blockerId, blockedId])
+}
+
+/// A report for review (the App Store requires a way to report user content).
+model Report {
+  id         String   @id @default(uuid()) @db.Uuid
+  reporterId String   @db.Uuid
+  reporter   User     @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  targetType String // user | post | comment | message
+  targetId   String
+  reason     String?
+  createdAt  DateTime @default(now())
+  resolvedAt DateTime?
+
+  @@index([createdAt])
 }

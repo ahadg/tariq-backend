@@ -1,10 +1,11 @@
-import { ArrayMaxSize, ArrayMinSize, IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { DEEDS, type Deed } from './deeds';
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/** Deeds to keep streaks on. Empty = just friends. */
 export class DeedsDto {
-  @ArrayMinSize(1) @ArrayMaxSize(5) @IsIn(DEEDS, { each: true }) deeds: Deed[];
+  @IsArray() @ArrayMaxSize(5) @IsIn(DEEDS, { each: true }) deeds: Deed[];
 }
 
 export class MarkDeedDto {
@@ -25,6 +26,7 @@ export class NotificationSettingsDto {
   @IsOptional() @Matches(HHMM) atRiskTime?: string;
   @IsOptional() @IsBoolean() morning?: boolean;
   @IsOptional() @Matches(HHMM) morningTime?: string;
+  @IsOptional() @IsBoolean() messages?: boolean;
   @IsOptional() @IsBoolean() sound?: boolean;
   @IsOptional() @IsIn(['ask', 'auto']) shareMode?: 'ask' | 'auto';
 }

@@ -4,7 +4,9 @@ import { EntitlementService } from '../billing/entitlement.service';
 import { addDays, localDay } from '../common/time';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
+import { LiveService } from '../live/live.service';
 import { RedisService } from '../redis/redis.service';
+import { RelationsService } from '../social/relations.service';
 import { DEED_DONE, DEED_NAME, type Deed } from './deeds';
 import { streakOf } from './streak';
 
@@ -24,6 +26,8 @@ export class BuddiesService {
     private readonly redis: RedisService,
     private readonly push: PushService,
     private readonly entitlements: EntitlementService,
+    private readonly rel: RelationsService,
+    private readonly live: LiveService,
   ) {}
 
   // ---- invites and pairs ----
@@ -40,6 +44,7 @@ export class BuddiesService {
     const invite = await this.prisma.buddyInvite.findUnique({ where: { code: code.toUpperCase() } });
     if (!invite || invite.expiresAt < new Date()) throw new NotFoundException('This invite has expired or does not exist');
     if (invite.fromId === userId) throw new BadRequestException("You can't be your own buddy");
+    if (await this.rel.isBlocked(userId, invite.fromId)) throw new NotFoundException('This invite has expired or does not exist');
     // Both sides need Tariq Plus.
     if (!(await this.entitlements.isPlus(invite.fromId))) throw new ForbiddenException({ code: 'FRIEND_NOT_PLUS', message: 'Your friend needs Tariq Plus' });
     const [userAId, userBId] = [invite.fromId, userId].sort();
@@ -85,7 +90,8 @@ export class BuddiesService {
     });
     if (!pairs.length) return { today: localDay(me.timezone), buddies: [] };
     const today = localDay(me.timezone);
-    const days = await this.daysFor([userId, ...pairs.map((p) => other(p, userId))], today);
+    const friendIds = pairs.map((p) => other(p, userId));
+    const [days, online] = await Promise.all([this.daysFor([userId, ...friendIds], today), this.rel.online(friendIds)]);
     return {
       today,
       buddies: pairs.map((p) => {
@@ -93,7 +99,8 @@ export class BuddiesService {
         const friend = p.userAId === friendId ? p.userA : p.userB;
         return {
           id: p.id,
-          friend: { id: friendId, name: nameOf(friend.displayName) },
+          friend: { id: friendId, name: nameOf(friend.displayName), online: online.has(friendId) },
+          since: p.createdAt,
           deeds: (p.deeds as Deed[]).map((deed) => {
             const mine = days.get(`${userId}:${deed}`) ?? new Set<string>();
             const theirs = days.get(`${friendId}:${deed}`) ?? new Set<string>();
@@ -136,7 +143,10 @@ export class BuddiesService {
       return { deed, day, done };
     }
     const created = await this.prisma.deedDay.createMany({ data: [{ userId, deed, day }], skipDuplicates: true });
-    if (created.count === 1 && day === today) await this.tellBuddies(userId, nameOf(me.displayName), deed, today);
+    if (created.count === 1 && day === today) {
+      await this.live.moment(deed);
+      await this.tellBuddies(userId, nameOf(me.displayName), deed, today);
+    }
     return { deed, day, done };
   }
 

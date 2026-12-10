@@ -5,6 +5,9 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
 import { BillingModule } from './billing/billing.module';
 import { BuddiesModule } from './buddies/buddies.module';
+import { ChatModule } from './chat/chat.module';
+import { LiveModule } from './live/live.module';
+import { SocialModule } from './social/social.module';
 import { HealthController } from './health/health.controller';
 import { PrismaModule } from './prisma/prisma.module';
 import { PushModule } from './push/push.module';
@@ -23,7 +26,10 @@ import { UsersModule } from './users/users.module';
     AuthModule,
     BillingModule,
     SyncModule,
+    SocialModule,
+    LiveModule,
     BuddiesModule,
+    ChatModule,
     UsersModule,
   ],
   controllers: [HealthController],
