@@ -37,7 +37,10 @@ import { UsersModule } from './users/users.module';
   controllers: [HealthController],
   providers: [
     // Reports unexpected errors (500s) to Sentry; normal 4xx answers are not sent.
-    { provide: APP_FILTER, useFactory: (host: HttpAdapterHost) => new SentryGlobalFilter(host.httpAdapter), inject: [HttpAdapterHost] },
+    // Only when Sentry is on (SENTRY_DSN set), so tests run with Nest's own filter.
+    ...(process.env.SENTRY_DSN
+      ? [{ provide: APP_FILTER, useFactory: (host: HttpAdapterHost) => new SentryGlobalFilter(host.httpAdapter), inject: [HttpAdapterHost] }]
+      : []),
     { provide: APP_GUARD, useClass: ThrottlerGuard },
   ],
 })

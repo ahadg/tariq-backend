@@ -147,6 +147,16 @@ To check it works, run with `ALLOW_DEV_LOGIN=true` and open `http://localhost:30
 
 The free plan has monthly limits on errors, spans, logs and profiles. If you get near them, lower `SENTRY_TRACES_SAMPLE_RATE` (for example to 0.02) first.
 
+### Tests
+
+```bash
+npm test            # unit tests, no database needed
+npm run test:e2e    # end-to-end: needs the dev Postgres and Redis running
+```
+
+- **Unit tests** (`src/**/*.spec.ts`) cover Apple and Google token checks (wrong app, wrong issuer, expired, forged key), sign-in, refresh-token rotation and theft detection, logout, and the access-token guard.
+- **End-to-end tests** (`test/*.e2e-spec.ts`) start the real API against Postgres and Redis and call the auth routes over HTTP. Only Apple's and Google's signature check is faked. They delete the users they create.
+
 ### Postman
 
 Import `tariq-api.postman_collection.json` and run the folders from top to bottom (or click **Run collection**). The dev sign-in requests save the tokens, the invite code and the buddy id for the later requests. Change `baseUrl` under the collection's Variables to test the VPS.
