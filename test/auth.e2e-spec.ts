@@ -109,6 +109,31 @@ describe('Auth (e2e)', () => {
     });
   });
 
+  describe('email and password', () => {
+    const email = `${run}@example.com`;
+
+    it('signs up, then signs in with any letter case of the email', async () => {
+      track(await api().post('/v1/auth/email/signup').send({ email, password: 'correct horse', name: 'Zayd' }).expect(201));
+      const res = await api().post('/v1/auth/email/signin').send({ email: email.toUpperCase(), password: 'correct horse' }).expect(200);
+      expect(res.body.accessToken).toEqual(expect.any(String));
+    });
+
+    it('refuses a second account with the same email (409)', async () => {
+      await api().post('/v1/auth/email/signup').send({ email, password: 'another one' }).expect(409);
+    });
+
+    it('gives the same 401 for a wrong password and an unknown email', async () => {
+      const a = await api().post('/v1/auth/email/signin').send({ email, password: 'wrong password' }).expect(401);
+      const b = await api().post('/v1/auth/email/signin').send({ email: `nobody-${email}`, password: 'correct horse' }).expect(401);
+      expect(a.body.message).toBe(b.body.message);
+    });
+
+    it('needs a real email and a password of 8 or more characters (400)', async () => {
+      await api().post('/v1/auth/email/signup').send({ email: 'not-an-email', password: 'long enough' }).expect(400);
+      await api().post('/v1/auth/email/signup').send({ email: `short-${email}`, password: 'short' }).expect(400);
+    });
+  });
+
   describe('POST /v1/auth/dev', () => {
     it('signs in a test user without Plus by default', async () => {
       const res = track(await api().post('/v1/auth/dev').send({ subject: `${run}-free` }).expect(201));
@@ -118,6 +143,14 @@ describe('Auth (e2e)', () => {
     it('gives Plus with plus: true', async () => {
       const res = track(await api().post('/v1/auth/dev').send({ subject: `${run}-plus`, plus: true }).expect(201));
       expect(res.body.plus).toEqual({ active: true, expiresAt: null });
+    });
+
+    it('takes the dev Plus away again with plus: false', async () => {
+      track(await api().post('/v1/auth/dev').send({ subject: `${run}-switch`, plus: true }).expect(201));
+      const res = await api().post('/v1/auth/dev').send({ subject: `${run}-switch`, plus: false }).expect(201);
+      expect(res.body.plus).toEqual({ active: false, expiresAt: null });
+      const again = await api().post('/v1/auth/dev').send({ subject: `${run}-switch` }).expect(201);
+      expect(again.body.plus.active).toBe(false);
     });
 
     it('is switched off (404) when ALLOW_DEV_LOGIN is off', async () => {

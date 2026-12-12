@@ -13,6 +13,12 @@ async function bootstrap() {
   app.useLogger(new SentryLogger());
   app.useBodyParser('json', { limit: '4mb' });
   app.set('trust proxy', 1); // behind Caddy, so rate limits see the real IP
+  // Browsers (Expo web on localhost:8081) need CORS; the phone apps don't.
+  const devOrigin = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+  app.enableCors({
+    origin: (origin, cb) => cb(null, !origin || env.corsOrigins.includes(origin) || (process.env.NODE_ENV !== 'production' && devOrigin.test(origin))),
+    credentials: false,
+  });
   app.setGlobalPrefix('v1', { exclude: ['health'] });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.enableShutdownHooks();

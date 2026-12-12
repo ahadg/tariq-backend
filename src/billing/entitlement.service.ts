@@ -104,9 +104,13 @@ export class EntitlementService {
   }
 
   /** Dev only (ALLOW_DEV_LOGIN): Plus that never expires, for testing without a store purchase. */
-  async grantDevPlus(userId: string) {
+  /** Dev login only. true gives Plus that never expires; false takes a dev
+   *  grant away again (a real subscription is never touched). */
+  async setDevPlus(userId: string, on: boolean) {
     if (!env.allowDevLogin) return;
-    await this.save(userId, { active: true, expiresAt: null, productId: 'dev', store: 'DEV', lastEvent: 'DEV_GRANT' });
+    if (on) return this.save(userId, { active: true, expiresAt: null, productId: 'dev', store: 'DEV', lastEvent: 'DEV_GRANT' });
+    const sub = await this.prisma.subscription.findUnique({ where: { userId }, select: { store: true } });
+    if (sub?.store === 'DEV') await this.save(userId, { active: false, expiresAt: null, productId: 'dev', store: 'DEV', lastEvent: 'DEV_REVOKE' });
   }
 
   private async save(userId: string, data: { active: boolean; expiresAt: Date | null; productId: string | null; store: string | null; lastEvent: string }) {

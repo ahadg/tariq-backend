@@ -27,6 +27,9 @@ export const env = {
   revenueCatApiKey: process.env.REVENUECAT_API_KEY ?? '',
   /** RevenueCat entitlement id that means Tariq Plus. */
   plusEntitlement: process.env.PLUS_ENTITLEMENT_ID ?? 'plus',
+  /** Web origins allowed to call the API from a browser (Expo web, an admin page).
+   *  The phone apps don't need this. In development, localhost is always allowed. */
+  corsOrigins: list(process.env.CORS_ORIGINS),
   /** Dev only: lets POST /auth/dev sign in without Apple/Google. Never set in production. */
   allowDevLogin: process.env.ALLOW_DEV_LOGIN === 'true' && process.env.NODE_ENV !== 'production',
 };

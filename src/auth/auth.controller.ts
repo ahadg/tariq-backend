@@ -3,7 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import { env } from '../config/env';
 import { EntitlementService } from '../billing/entitlement.service';
 import { AuthService } from './auth.service';
-import { AppleSignInDto, DevSignInDto, GoogleSignInDto, RefreshDto } from './dto';
+import { AppleSignInDto, DevSignInDto, EmailSignInDto, EmailSignUpDto, GoogleSignInDto, RefreshDto } from './dto';
 import { IdentityVerifier } from './identity-verifier.service';
 
 @Controller('auth')
@@ -25,6 +25,19 @@ export class AuthController {
     return this.auth.signIn(await this.verify.google(dto.idToken), dto.deviceName);
   }
 
+  @Post('email/signup')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  emailSignUp(@Body() dto: EmailSignUpDto) {
+    return this.auth.emailSignUp(dto.email, dto.password, dto.name, dto.deviceName);
+  }
+
+  @Post('email/signin')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  emailSignIn(@Body() dto: EmailSignInDto) {
+    return this.auth.emailSignIn(dto.email, dto.password, dto.deviceName);
+  }
+
   @Post('refresh')
   @HttpCode(200)
   refresh(@Body() dto: RefreshDto) {
@@ -42,7 +55,7 @@ export class AuthController {
   async dev(@Body() dto: DevSignInDto) {
     if (!env.allowDevLogin) throw new NotFoundException();
     const tokens = await this.auth.signIn({ provider: 'google', subject: `dev:${dto.subject}` }, 'dev');
-    if (dto.plus) await this.entitlements.grantDevPlus(tokens.userId);
+    if (dto.plus !== undefined) await this.entitlements.setDevPlus(tokens.userId, dto.plus);
     return { ...tokens, plus: await this.entitlements.status(tokens.userId) };
   }
 }

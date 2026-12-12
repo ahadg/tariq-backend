@@ -32,6 +32,8 @@ All routes are under `/v1` except `/health`. Send `Authorization: Bearer <access
 |---|---|---|---|
 | POST | `/auth/apple` | – | `{ identityToken, deviceName? }` → `{ accessToken, refreshToken, userId }` |
 | POST | `/auth/google` | – | `{ idToken, deviceName? }` → same |
+| POST | `/auth/email/signup` | – | `{ email, password (8+), name?, deviceName? }` → same; 409 if the email has an account |
+| POST | `/auth/email/signin` | – | `{ email, password, deviceName? }` → same; 401 "Wrong email or password" |
 | POST | `/auth/refresh` | – | `{ refreshToken }` → a new pair |
 | POST | `/auth/logout` | – | `{ refreshToken }` → 204 |
 | GET | `/me` | token | `{ id, identities, plus: { active, expiresAt } }` |
@@ -51,6 +53,16 @@ All routes are under `/v1` except `/health`. Send `Authorization: Bearer <access
 | PUT | `/deeds` | token + Plus | `{ deed, done: true \| false, day: "YYYY-MM-DD" }` (the phone's date, today or yesterday) |
 | PUT | `/me/public` | token + Plus | `{ status?, interests?, shares?, stats? }` what friends see. Stats whose share is off are dropped |
 | GET | `/friends/:id` | token + Plus | A friend's name, online, status, interests, shares and stats. 404 if not friends |
+| PUT | `/me/location` | token + Plus | `{ city?, country? (ISO, e.g. "PK"), lat?, lng?, discoverable? }`. lat/lng are rounded to ~1 km; `null` forgets them. `discoverable: false` hides you from search, suggestions and nearby |
+| GET | `/people/search?q=` | token + Plus | Name contains `q` (2+ letters, any case; pg_trgm index). `{ people: [person] }` |
+| GET | `/people/suggested?scope=city\|country\|everywhere&interest=&limit=` | token + Plus | Random members from your city or country, not yet friends. `{ people, needsLocation }` |
+| GET | `/people/nearby?radiusKm=&interest=` | token + Plus | Members within the radius (1–100 km), nearest first, with a rough `distanceKm` (whole km). `{ people, needsLocation }` |
+| GET | `/people/:id` | token + Plus | One member: `{ id, name, city, country, online, isFriend, request: { id, direction: sent\|received } \| null, status, interests, shares, stats, distanceKm }` |
+| POST | `/people/:id/request` | token + Plus | "Send salam". `{ status: sent\|friends }` (friends at once if they had already sent you one). Pushes `{ type: 'salam' }` |
+| GET | `/friend-requests` | token + Plus | `{ received: [{ id, createdAt, person }], sent: [...] }` |
+| POST | `/friend-requests/:id/accept` | token + Plus | Become friends (a pair with no shared deeds). Pushes `{ type: 'friendAccepted' }` to the sender |
+| DELETE | `/friend-requests/:id` | token + Plus | Decline, or take back one you sent |
+| DELETE | `/friends/:id` | token + Plus | Unfriend (ends streaks and chat with them) |
 | POST / DELETE | `/users/:id/block` | token + Plus | Block (also ends the friendship) / unblock |
 | GET | `/blocks` | token + Plus | Users you blocked |
 | POST | `/reports` | token + Plus | `{ targetType: user \| post \| comment \| message, targetId, reason? }` |
@@ -126,7 +138,7 @@ curl localhost:3000/health
 
 To try the full production setup on your Mac instead (API in Docker too, behind Caddy), use `docker compose up --build` with the main `docker-compose.yml`. It has no auto-reload.
 
-With `ALLOW_DEV_LOGIN=true`, `POST /v1/auth/dev {"subject":"me"}` signs in without Apple or Google (never in production). Add `"plus": true` to give that user Tariq Plus that never expires, so you can test sync and friend streaks without a store purchase. The same `subject` always signs in as the same user; use two subjects (for example `"zayd"` and `"ahad"`) to test buddies. Both are switched off when `ALLOW_DEV_LOGIN` isn't `true` or `NODE_ENV` is `production`.
+With `ALLOW_DEV_LOGIN=true`, `POST /v1/auth/dev {"subject":"me"}` signs in without Apple or Google (never in production). Add `"plus": true` to give that user Tariq Plus that never expires, so you can test sync and friend streaks without a store purchase, and `"plus": false` to make them a free user again. The app's Test login (Me tab, development builds) uses this. The same `subject` always signs in as the same user; use two subjects (for example `"zayd"` and `"ahad"`) to test buddies. Both are switched off when `ALLOW_DEV_LOGIN` isn't `true` or `NODE_ENV` is `production`.
 
 To change the data model: edit `prisma/schema.prisma`, then `npx prisma migrate dev --name <what-changed>`.
 
@@ -198,3 +210,4 @@ Test a restore once before launch. Redis isn't backed up because it holds nothin
 
 - People nearby and masjids (needs location, see above).
 - An admin screen for reports.
+- Password reset and email verification for email sign-in (both need an email-sending service).

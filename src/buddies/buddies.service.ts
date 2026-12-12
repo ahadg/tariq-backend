@@ -49,7 +49,8 @@ export class BuddiesService {
     // Both sides need Tariq Plus.
     if (!(await this.entitlements.isPlus(invite.fromId))) throw new ForbiddenException({ code: 'FRIEND_NOT_PLUS', message: 'Your friend needs Tariq Plus' });
     const [userAId, userBId] = [invite.fromId, userId].sort();
-    if ((await this.prisma.buddyPair.count({ where: { OR: [{ userAId: userId }, { userBId: userId }] } })) >= MAX_BUDDIES) {
+    // Only pairs that keep streaks count; plain friends (no deeds) don't.
+    if ((await this.prisma.buddyPair.count({ where: { OR: [{ userAId: userId }, { userBId: userId }], NOT: { deeds: { isEmpty: true } } } })) >= MAX_BUDDIES) {
       throw new BadRequestException(`You can have up to ${MAX_BUDDIES} buddies`);
     }
     const pair = await this.prisma.buddyPair.upsert({

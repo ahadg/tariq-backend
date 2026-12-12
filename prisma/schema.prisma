@@ -1,16 +1,19 @@
 // Tariq backend data model.
-// Free users never reach the server: everything here belongs to people who
-// signed in for Tariq Plus. There is no score or points column anywhere, on purpose.
+// Everyone signs in; community features (friends, posts, chat, people) need
+// Tariq Plus. There is no score or points column anywhere, on purpose.
 
 generator client {
-  provider = "prisma-client"
+  provider        = "prisma-client"
+  previewFeatures = ["postgresqlExtensions"]
   output              = "../src/generated/prisma"
   moduleFormat        = "cjs"
   importFileExtension = ""
 }
 
 datasource db {
-  provider = "postgresql"
+  provider   = "postgresql"
+  /// pg_trgm: fast "name contains ..." search on User.displayName.
+  extensions = [pg_trgm]
 }
 
 model User {
@@ -38,6 +41,17 @@ model User {
   /// The app sends it; stats you don't share are never stored.
   publicProfile Json?
 
+  /// Where you are, for "suggested companions" and "members nearby". City and
+  /// country come from the phone; lat/lng are rounded to about 1 km before
+  /// they're saved, and never sent to anyone (only a rough distance is).
+  city       String?
+  country    String? // ISO 3166 code, e.g. "PK"
+  lat        Float?
+  lng        Float?
+  locatedAt  DateTime?
+  /// false: you don't show up in search, suggestions or nearby.
+  discoverable Boolean @default(true)
+
   posts     Post[]
   comments  Comment[]
   reactions Reaction[]
@@ -45,6 +59,11 @@ model User {
   blocks    Block[]  @relation("blocker")
   blockedBy Block[]  @relation("blocked")
   reports   Report[]
+  requestsSent     FriendRequest[] @relation("requestFrom")
+  requestsReceived FriendRequest[] @relation("requestTo")
+
+  @@index([displayName(ops: raw("gin_trgm_ops"))], type: Gin)
+  @@index([country, city])
 }
 
 /// A sign-in method linked to a user (Apple or Google).
@@ -52,10 +71,11 @@ model Identity {
   id        String   @id @default(uuid()) @db.Uuid
   userId    String   @db.Uuid
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  provider  String // "apple" | "google"
-  subject   String // the provider's stable user id ("sub")
-  email     String?
-  createdAt DateTime @default(now())
+  provider     String // "apple" | "google" | "email"
+  subject      String // the provider's stable user id ("sub"); for "email", the lower-cased address
+  email        String?
+  passwordHash String? // "email" only: scrypt, see src/auth/password.ts
+  createdAt    DateTime @default(now())
 
   @@unique([provider, subject])
   @@index([userId])
@@ -233,6 +253,20 @@ model Block {
   createdAt DateTime @default(now())
 
   @@id([blockerId, blockedId])
+}
+
+/// "Send salam": a friend request. Accepting it makes the two of you friends
+/// (a BuddyPair with no shared deeds yet).
+model FriendRequest {
+  id        String   @id @default(uuid()) @db.Uuid
+  fromId    String   @db.Uuid
+  from      User     @relation("requestFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  toId      String   @db.Uuid
+  to        User     @relation("requestTo", fields: [toId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([fromId, toId])
+  @@index([toId])
 }
 
 /// A report for review (the App Store requires a way to report user content).

@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsBoolean, IsIn, IsInt, IsISO8601, IsObject, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsBoolean, IsIn, IsInt, IsISO8601, IsLatitude, IsLongitude, IsObject, IsOptional, IsString, Length, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
 export const SHARE_KEYS = ['prayer', 'tahajjud', 'tasbih', 'quran', 'deeds'] as const;
 type ShareKey = (typeof SHARE_KEYS)[number];
@@ -62,4 +62,28 @@ export class PageQuery {
 export class HeartbeatDto {
   @IsIn(['prayer', 'quran', 'tasbih', 'azkar', 'tahajjud']) activity: string;
   @IsOptional() @IsBoolean() active?: boolean;
+}
+
+/** Leave a field out to keep it. lat/lng null forgets your location. */
+export class LocationDto {
+  @IsOptional() @IsString() @MaxLength(80) city?: string | null;
+  @IsOptional() @IsString() @Length(2, 2) country?: string | null;
+  @ValidateIf((o) => o.lat !== undefined && o.lat !== null) @IsLatitude() lat?: number | null;
+  @ValidateIf((o) => o.lng !== undefined && o.lng !== null) @IsLongitude() lng?: number | null;
+  @IsOptional() @IsBoolean() discoverable?: boolean;
+}
+
+export class SearchQuery {
+  @IsString() @MinLength(2) @MaxLength(80) q: string;
+}
+
+export class SuggestedQuery {
+  @IsOptional() @IsIn(['city', 'country', 'everywhere']) scope?: 'city' | 'country' | 'everywhere';
+  @IsOptional() @IsString() @MaxLength(30) interest?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(30) limit?: number;
+}
+
+export class NearbyQuery {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) radiusKm?: number;
+  @IsOptional() @IsString() @MaxLength(30) interest?: string;
 }

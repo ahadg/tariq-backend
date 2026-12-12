@@ -1,12 +1,16 @@
-import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes } from 'node:crypto';
 import { env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import type { VerifiedIdentity } from './identity-verifier.service';
+import { hashPassword, verifyPassword } from './password';
 
 const DAY = 24 * 60 * 60 * 1000;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
+
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+const EMAIL_TAKEN = 'An account with this email already exists. Sign in instead.';
 
 export type Tokens = { accessToken: string; refreshToken: string; userId: string };
 
@@ -32,6 +36,30 @@ export class AuthService {
       await this.prisma.identity.update({ where: { id: existing!.id }, data: { email: identity.email } });
     }
     return this.issue(userId, deviceName);
+  }
+
+  /** New account with email and password. The address isn't verified yet. */
+  async emailSignUp(email: string, password: string, name?: string, deviceName?: string): Promise<Tokens> {
+    const subject = normalizeEmail(email);
+    const taken = await this.prisma.identity.findUnique({ where: { provider_subject: { provider: 'email', subject } } });
+    if (taken) throw new ConflictException(EMAIL_TAKEN);
+    const passwordHash = await hashPassword(password);
+    const user = await this.prisma.user
+      .create({ data: { displayName: name?.trim() || null, identities: { create: { provider: 'email', subject, email: subject, passwordHash } } } })
+      .catch((e: { code?: string }) => {
+        if (e?.code === 'P2002') throw new ConflictException(EMAIL_TAKEN);
+        throw e;
+      });
+    return this.issue(user.id, deviceName);
+  }
+
+  /** Same answer for an unknown email and a wrong password, so nobody can
+   *  find out which addresses have an account. */
+  async emailSignIn(email: string, password: string, deviceName?: string): Promise<Tokens> {
+    const identity = await this.prisma.identity.findUnique({ where: { provider_subject: { provider: 'email', subject: normalizeEmail(email) } } });
+    const ok = await verifyPassword(password, identity?.passwordHash ?? null);
+    if (!identity || !ok) throw new UnauthorizedException('Wrong email or password');
+    return this.issue(identity.userId, deviceName);
   }
 
   /** Swaps a refresh token for a new pair. A reused (already rotated) token
