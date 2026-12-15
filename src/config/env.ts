@@ -32,4 +32,14 @@ export const env = {
   corsOrigins: list(process.env.CORS_ORIGINS),
   /** Dev only: lets POST /auth/dev sign in without Apple/Google. Never set in production. */
   allowDevLogin: process.env.ALLOW_DEV_LOGIN === 'true' && process.env.NODE_ENV !== 'production',
+  /** Quran Foundation API client (Developer Console, "backend" app). Word-by-word
+   *  meanings are synced from it. Leave empty to turn that sync off. */
+  qfClientId: process.env.QF_CLIENT_ID ?? '',
+  qfClientSecret: process.env.QF_CLIENT_SECRET ?? '',
+  /** "production" or "prelive" (prelive only has surahs 1 and 2). */
+  qfEnv: process.env.QF_ENV === 'prelive' ? 'prelive' : 'production',
+  /** Optional: the OAuth scope to ask for. Default "content content.sync.read". */
+  qfScope: process.env.QF_SCOPE ?? '',
+  /** Folder for profile pictures (one small file per user). A volume in Docker. */
+  avatarDir: process.env.AVATAR_DIR ?? './data/avatars',
 };

@@ -1,7 +1,6 @@
 import { Body, Controller, Get, HttpCode, Put, UseGuards } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { JwtGuard, UserId } from '../auth/jwt.guard';
-import { PlusGuard } from '../billing/plus.guard';
 import { HeartbeatDto } from '../social/dto';
 import { LiveService } from './live.service';
 
@@ -17,11 +16,12 @@ export class LiveController {
     return this.live.summary();
   }
 
-  /** "I'm doing this now." Send every minute while the screen is open,
-   *  and { active: false } when leaving it. */
+  /** "I'm doing this now." Send when the screen opens (+1), every minute
+   *  while it stays open, and { active: false } when leaving it (-1).
+   *  Any signed-in user counts, Plus or not: the numbers are anonymous. */
   @Put('presence')
   @HttpCode(204)
-  @UseGuards(JwtGuard, PlusGuard)
+  @UseGuards(JwtGuard)
   presence(@UserId() userId: string, @Body() dto: HeartbeatDto) {
     return this.live.heartbeat(userId, dto.activity, dto.active ?? true);
   }

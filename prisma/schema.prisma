@@ -27,6 +27,9 @@ model User {
 
   /// Shown to buddies, e.g. "Zayd". Nothing else about a user is shared.
   displayName String?
+  /// When the profile picture was last uploaded; null means "use the default
+  /// avatar". The file lives on disk (AVATAR_DIR/<id>), see src/avatars.
+  avatarAt    DateTime?
   /// IANA time zone, e.g. "Asia/Karachi". Days and reminder times use it.
   timezone    String  @default("UTC")
 
@@ -61,6 +64,9 @@ model User {
   reports   Report[]
   requestsSent     FriendRequest[] @relation("requestFrom")
   requestsReceived FriendRequest[] @relation("requestTo")
+  streakRequestsSent     StreakRequest[] @relation("streakFrom")
+  streakRequestsReceived StreakRequest[] @relation("streakTo")
+  tahajjud      TahajjudStatus?
 
   @@index([displayName(ops: raw("gin_trgm_ops"))], type: Gin)
   @@index([country, city])
@@ -255,6 +261,42 @@ model Block {
   @@id([blockerId, blockedId])
 }
 
+/// "Keep a streak with me": asks someone to keep streaks on these deeds.
+/// Accepting adds the deeds to the pair (and makes you friends if you weren't).
+model StreakRequest {
+  id        String   @id @default(uuid()) @db.Uuid
+  fromId    String   @db.Uuid
+  from      User     @relation("streakFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  toId      String   @db.Uuid
+  to        User     @relation("streakTo", fields: [toId], references: [id], onDelete: Cascade)
+  deeds     String[]
+  createdAt DateTime @default(now())
+
+  @@unique([fromId, toId])
+  @@index([toId])
+}
+
+/// Tahajjud Station state the app reports, for the Ummah tab: whether an
+/// alarm is set and when the user last finished Tahajjud. One row per user.
+model TahajjudStatus {
+  userId     String    @id @db.Uuid
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Earliest Tahajjud alarm that is on, "HH:MM" in the user's own time; null = none.
+  alarmTime  String?
+  /// When the app last reported. Alarms repeat daily, so an alarm counts for
+  /// "tonight" while the app has reported it in the last few days.
+  reportedAt DateTime  @default(now())
+  /// End of the latest finished Tahajjud session.
+  prayedAt   DateTime?
+  /// The city prayer times are set for, only ever counted per city ("Lahore: 41
+  /// awake"), never shown next to a person. Falls back to User.city.
+  city       String?
+  country    String? // ISO 3166 code, e.g. "PK"
+
+  @@index([reportedAt])
+  @@index([prayedAt])
+}
+
 /// "Send salam": a friend request. Accepting it makes the two of you friends
 /// (a BuddyPair with no shared deeds yet).
 model FriendRequest {
@@ -281,4 +323,72 @@ model Report {
   resolvedAt DateTime?
 
   @@index([createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Quran content kept on our own server, so the app never calls a third party.
+// Filled by QuranContentSync (src/quran). Users never write here.
+
+/// One Arabic word of the Quran (Quran Foundation `quran_core`, words only:
+/// no ayah-end markers). `id` is Quran Foundation's word id.
+model QuranWord {
+  id          Int    @id
+  chapter     Int
+  verse       Int
+  position    Int
+  textUthmani String
+
+  @@index([chapter, verse, position])
+}
+
+/// The meaning of one word in one word-by-word resource (one language).
+/// Quran Foundation terms: this copy must be re-synced at least every 7 days,
+/// served only inside the app (never as a data feed), and credited.
+model QuranWordMeaning {
+  id         Int    @id
+  resourceId Int
+  wordId     Int
+  text       String
+
+  @@index([resourceId, wordId])
+}
+
+/// A synced Quran Foundation resource, e.g. word_by_word_translations:85 (English).
+model QuranResource {
+  group      String
+  resourceId Int
+  /// Lower-case language name from the rows, e.g. "english", "urdu".
+  language   String?
+  rows       Int      @default(0)
+  syncedAt   DateTime @default(now())
+
+  @@id([group, resourceId])
+}
+
+/// A QuranEnc translation we keep a copy of. QuranEnc terms: unchanged text,
+/// credit QuranEnc, show the version, keep it at the latest version.
+model QuranTranslation {
+  key        String   @id
+  version    String
+  lastUpdate Int
+  title      String?
+  syncedAt   DateTime @default(now())
+}
+
+/// One ayah of a QuranEnc translation, exactly as QuranEnc gives it.
+model QuranTranslationAyah {
+  key       String
+  surah     Int
+  ayah      Int
+  text      String
+  footnotes String?
+
+  @@id([key, surah, ayah])
+}
+
+/// Small key/value state for the content sync (e.g. the Quran Foundation sync token).
+model ContentSyncState {
+  name      String   @id
+  value     String
+  updatedAt DateTime @updatedAt
 }

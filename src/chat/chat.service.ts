@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { RelationsService } from '../social/relations.service';
 import { metric } from '../common/metrics';
+import { avatarUrl } from '../avatars/avatar-url';
 import { ChatGateway } from './chat.gateway';
 
 const nameOf = (n?: string | null) => n || 'Tariq member';
@@ -25,8 +26,8 @@ export class ChatService {
     const pairs = await this.prisma.buddyPair.findMany({
       where: { OR: [{ userAId: userId }, { userBId: userId }] },
       include: {
-        userA: { select: { id: true, displayName: true } },
-        userB: { select: { id: true, displayName: true } },
+        userA: { select: { id: true, displayName: true, avatarAt: true } },
+        userB: { select: { id: true, displayName: true, avatarAt: true } },
         messages: { orderBy: { createdAt: 'desc' }, take: 1 },
       },
     });
@@ -41,7 +42,7 @@ export class ChatService {
         const readAt = meA ? p.readAtA : p.readAtB;
         const unread = await this.prisma.message.count({ where: { pairId: p.id, senderId: friend.id, createdAt: { gt: readAt } } });
         const last = p.messages[0];
-        return { friend: { id: friend.id, name: nameOf(friend.displayName), online: online.has(friend.id) }, lastMessage: last ? out(last, userId) : null, unread };
+        return { friend: { id: friend.id, name: nameOf(friend.displayName), avatarUrl: avatarUrl(friend.id, friend.avatarAt), online: online.has(friend.id) }, lastMessage: last ? out(last, userId) : null, unread };
       }),
     );
     return chats.sort((a, b) => +(b.lastMessage?.createdAt ?? 0) - +(a.lastMessage?.createdAt ?? 0));

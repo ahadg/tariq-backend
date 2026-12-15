@@ -1,4 +1,4 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsUUID, IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { DEEDS, type Deed } from './deeds';
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -6,6 +6,11 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Deeds to keep streaks on. Empty = just friends. */
 export class DeedsDto {
   @IsArray() @ArrayMaxSize(5) @IsIn(DEEDS, { each: true }) deeds: Deed[];
+}
+
+export class StreakRequestDto {
+  @IsUUID() friendId: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(5) @IsIn(DEEDS, { each: true }) deeds: Deed[];
 }
 
 export class MarkDeedDto {

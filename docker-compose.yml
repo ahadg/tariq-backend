@@ -25,6 +25,9 @@ services:
       NODE_OPTIONS: --max-old-space-size=2560
       DATABASE_URL: postgresql://tariq:${POSTGRES_PASSWORD}@postgres:5432/tariq
       REDIS_URL: redis://redis:6379
+      AVATAR_DIR: /app/data/avatars
+    volumes:
+      - avatars:/app/data/avatars
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -85,6 +88,7 @@ services:
       retries: 5
 
 volumes:
+  avatars:
   caddy_data:
   caddy_config:
   pg_data:

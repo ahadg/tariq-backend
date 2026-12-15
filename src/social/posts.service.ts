@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RelationsService } from './relations.service';
+import { avatarUrl } from '../avatars/avatar-url';
 import type { CreatePostDto } from './dto';
 import { metric } from '../common/metrics';
 
@@ -25,7 +26,7 @@ export class PostsService {
       where: { ...where, ...(before ? { createdAt: { lt: new Date(before) } } : {}) },
       orderBy: { createdAt: 'desc' },
       take: Math.min(limit, 50),
-      include: { user: { select: { displayName: true } }, _count: { select: { comments: true } } },
+      include: { user: { select: { displayName: true, avatarAt: true } }, _count: { select: { comments: true } } },
     });
     return { posts: await this.decorate(userId, posts) };
   }
@@ -33,7 +34,7 @@ export class PostsService {
   async create(userId: string, dto: CreatePostDto) {
     const post = await this.prisma.post.create({
       data: { userId, kind: dto.kind, text: dto.text.trim(), visibility: dto.visibility ?? 'friends' },
-      include: { user: { select: { displayName: true } }, _count: { select: { comments: true } } },
+      include: { user: { select: { displayName: true, avatarAt: true } }, _count: { select: { comments: true } } },
     });
     metric('post.created', { kind: dto.kind, visibility: post.visibility });
     return (await this.decorate(userId, [post]))[0];
@@ -53,7 +54,7 @@ export class PostsService {
     else await this.prisma.reaction.create({ data: { postId, userId, kind } });
     const post = await this.prisma.post.findUniqueOrThrow({
       where: { id: postId },
-      include: { user: { select: { displayName: true } }, _count: { select: { comments: true } } },
+      include: { user: { select: { displayName: true, avatarAt: true } }, _count: { select: { comments: true } } },
     });
     return (await this.decorate(userId, [post]))[0];
   }
@@ -65,15 +66,15 @@ export class PostsService {
       where: { postId, userId: { notIn: blocked } },
       orderBy: { createdAt: 'asc' },
       take: 200,
-      include: { user: { select: { displayName: true } } },
+      include: { user: { select: { displayName: true, avatarAt: true } } },
     });
-    return rows.map((c) => ({ id: c.id, author: { id: c.userId, name: nameOf(c.user.displayName) }, text: c.text, createdAt: c.createdAt, mine: c.userId === userId }));
+    return rows.map((c) => ({ id: c.id, author: { id: c.userId, name: nameOf(c.user.displayName), avatarUrl: avatarUrl(c.userId, c.user.avatarAt) }, text: c.text, createdAt: c.createdAt, mine: c.userId === userId }));
   }
 
   async comment(userId: string, postId: string, text: string) {
     await this.visible(userId, postId);
-    const c = await this.prisma.comment.create({ data: { postId, userId, text: text.trim() }, include: { user: { select: { displayName: true } } } });
-    return { id: c.id, author: { id: userId, name: nameOf(c.user.displayName) }, text: c.text, createdAt: c.createdAt, mine: true };
+    const c = await this.prisma.comment.create({ data: { postId, userId, text: text.trim() }, include: { user: { select: { displayName: true, avatarAt: true } } } });
+    return { id: c.id, author: { id: userId, name: nameOf(c.user.displayName), avatarUrl: avatarUrl(userId, c.user.avatarAt) }, text: c.text, createdAt: c.createdAt, mine: true };
   }
 
   /** Your own comment, or any comment on your post. */
@@ -95,7 +96,7 @@ export class PostsService {
 
   private async decorate(
     userId: string,
-    posts: { id: string; userId: string; kind: string; text: string; visibility: string; createdAt: Date; user: { displayName: string | null }; _count: { comments: number } }[],
+    posts: { id: string; userId: string; kind: string; text: string; visibility: string; createdAt: Date; user: { displayName: string | null; avatarAt: Date | null }; _count: { comments: number } }[],
   ) {
     const ids = posts.map((p) => p.id);
     const [counts, mine] = await Promise.all([
@@ -104,7 +105,7 @@ export class PostsService {
     ]);
     return posts.map((p) => ({
       id: p.id,
-      author: { id: p.userId, name: nameOf(p.user.displayName) },
+      author: { id: p.userId, name: nameOf(p.user.displayName), avatarUrl: avatarUrl(p.userId, p.user.avatarAt) },
       kind: p.kind,
       text: p.text,
       visibility: p.visibility,

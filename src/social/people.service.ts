@@ -3,7 +3,9 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { metric } from '../common/metrics';
+import { emitToUser } from '../common/realtime';
 import { RelationsService } from './relations.service';
+import { avatarUrl } from '../avatars/avatar-url';
 import type { LocationDto } from './dto';
 
 const nameOf = (n?: string | null) => n || 'Tariq member';
@@ -137,6 +139,7 @@ export class PeopleService {
       return { status: 'friends' as const };
     }
     const req = await this.prisma.friendRequest.upsert({ where: { fromId_toId: { fromId: userId, toId } }, create: { fromId: userId, toId }, update: {} });
+    emitToUser(toId, 'salam', { requestId: req.id, fromId: userId });
     const me = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { displayName: true } });
     await this.push.send([{ userId: toId, title: 'Salam 👋', body: `${nameOf(me.displayName)} sent you salam. Add them as a friend?`, data: { type: 'salam', fromId: userId } }]).catch(() => {});
     metric('friend.request');
@@ -170,6 +173,8 @@ export class PeopleService {
       this.prisma.buddyPair.upsert({ where: { userAId_userBId: { userAId, userBId } }, create: { userAId, userBId, deeds: [] }, update: {} }),
       this.prisma.friendRequest.deleteMany({ where: { OR: [{ fromId: req.fromId, toId: userId }, { fromId: userId, toId: req.fromId }] } }),
     ]);
+    emitToUser(req.fromId, 'friendAccepted', { friendId: userId });
+    emitToUser(userId, 'friendAccepted', { friendId: req.fromId });
     const me = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { displayName: true } });
     await this.push.send([{ userId: req.fromId, title: 'New friend', body: `${nameOf(me.displayName)} accepted your salam.`, data: { type: 'friendAccepted', friendId: userId } }]).catch(() => {});
     metric('friend.accepted');
@@ -195,7 +200,7 @@ export class PeopleService {
     const ids = rows.map((r) => r.id);
     if (!ids.length) return [];
     const [users, friends, requests, online] = await Promise.all([
-      this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, displayName: true, city: true, country: true, publicProfile: true } }),
+      this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, displayName: true, avatarAt: true, city: true, country: true, publicProfile: true } }),
       this.rel.friendIds(userId),
       this.prisma.friendRequest.findMany({ where: { OR: [{ fromId: userId, toId: { in: ids } }, { toId: userId, fromId: { in: ids } }] } }),
       this.rel.online(ids),
@@ -212,6 +217,7 @@ export class PeopleService {
         return {
           id: u.id,
           name: nameOf(u.displayName),
+          avatarUrl: avatarUrl(u.id, u.avatarAt),
           city: u.city,
           country: u.country,
           online: online.has(u.id),

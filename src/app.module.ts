@@ -4,6 +4,7 @@ import { SentryGlobalFilter, SentryModule } from '@sentry/nestjs/setup';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
+import { AvatarsModule } from './avatars/avatars.module';
 import { BillingModule } from './billing/billing.module';
 import { BuddiesModule } from './buddies/buddies.module';
 import { ChatModule } from './chat/chat.module';
@@ -13,7 +14,9 @@ import { HealthController } from './health/health.controller';
 import { PrismaModule } from './prisma/prisma.module';
 import { PushModule } from './push/push.module';
 import { RedisModule } from './redis/redis.module';
+import { QuranModule } from './quran/quran.module';
 import { SyncModule } from './sync/sync.module';
+import { TahajjudModule } from './tahajjud/tahajjud.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -26,6 +29,7 @@ import { UsersModule } from './users/users.module';
     PushModule,
     RedisModule,
     AuthModule,
+    AvatarsModule,
     BillingModule,
     SyncModule,
     SocialModule,
@@ -33,6 +37,8 @@ import { UsersModule } from './users/users.module';
     BuddiesModule,
     ChatModule,
     UsersModule,
+    QuranModule,
+    TahajjudModule,
   ],
   controllers: [HealthController],
   providers: [

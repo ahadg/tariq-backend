@@ -36,16 +36,23 @@ All routes are under `/v1` except `/health`. Send `Authorization: Bearer <access
 | POST | `/auth/email/signin` | – | `{ email, password, deviceName? }` → same; 401 "Wrong email or password" |
 | POST | `/auth/refresh` | – | `{ refreshToken }` → a new pair |
 | POST | `/auth/logout` | – | `{ refreshToken }` → 204 |
-| GET | `/me` | token | `{ id, identities, plus: { active, expiresAt } }` |
+| GET | `/me` | token | `{ id, identities, avatarUrl, plus: { active, expiresAt } }` |
 | DELETE | `/me` | token | 204, deletes the account and all synced data |
 | POST | `/billing/refresh` | token | Re-checks Plus with RevenueCat → `{ active, expiresAt }` |
 | POST | `/billing/revenuecat` | webhook secret | RevenueCat webhook |
 | PUT | `/me/profile` | token | `{ displayName?, timezone? }` (IANA, e.g. `Asia/Karachi`; send on every launch) |
+| PUT | `/me/avatar` | token | `{ image: base64 }` JPEG, PNG or WebP, 1 MB at most (the app sends a 512 px JPEG) → `{ avatarUrl }`. 10 a minute |
+| DELETE | `/me/avatar` | token | 204, back to the default avatar (drawn in the app from the user id) |
+| GET | `/avatars/:userId?v=...` | none | The picture. Cached for good; `v` changes on every upload. Every person in the API has `avatarUrl` (this path, or `null`) |
 | GET / PUT | `/me/notifications` | token | `{ friendDone, atRisk, atRiskTime: "21:30", morning, morningTime: "08:00", messages, sound, shareMode: "ask" \| "auto" }` (PUT takes any subset) |
 | POST | `/me/notifications/test` | token | `{ kind: "friendDone" \| "atRisk" \| "morning" }` sends that push to your own phones now |
 | POST | `/me/devices` | token | `{ token: "ExponentPushToken[...]", platform? }` → 204 |
 | DELETE | `/me/devices/:token` | token | 204 (on sign-out) |
 | GET | `/buddies` | token + Plus | `{ today, buddies: [{ id, friend: { id, name }, deeds: [{ deed, current, best, meToday, friendToday }] }] }` |
+| POST | `/buddies/requests` | token + Plus | `{ friendId, deeds: [1–5 deeds] }` asks someone to keep streaks on those deeds. `{ status: sent\|started }` (started when they had already asked you). Pushes `{ type: 'streakRequest' }` |
+| GET | `/buddies/requests` | token + Plus | `{ received: [{ id, deeds, createdAt, person: { id, name, avatarUrl } }], sent: [...] }` |
+| POST | `/buddies/requests/:id/accept` | token + Plus | Adds the deeds to your pair (makes you friends if needed) and returns the buddy. Pushes `{ type: 'streakAccepted' }` |
+| DELETE | `/buddies/requests/:id` | token + Plus | Decline, or take back one you sent |
 | POST | `/buddies/invites` | token + Plus | `{ deeds: ["prayer","tasbih",...] }` → `{ code, deeds, expiresAt }` (8 letters, 7 days) |
 | POST | `/buddies/invites/:code/accept` | token + Plus | → the new buddy, same shape as in `GET /buddies`. `403 FRIEND_NOT_PLUS` if the inviter's Plus lapsed |
 | PATCH | `/buddies/:id` | token + Plus | `{ deeds: [...] }` → the buddy |
@@ -211,3 +218,21 @@ Test a restore once before launch. Redis isn't backed up because it holds nothin
 - People nearby and masjids (needs location, see above).
 - An admin screen for reports.
 - Password reset and email verification for email sign-in (both need an email-sending service).
+
+## Quran content (word meanings and translations)
+
+The app never calls a third-party Quran API: it reads `GET /v1/quran/words/:surah?lang=`
+and `GET /v1/quran/translations/:key/:surah` (signed-in users only). The server keeps
+its own copy in Postgres (`src/quran`):
+
+- **Word-by-word meanings + Arabic words:** Quran Foundation Content Sync API. Needs
+  `QF_CLIENT_ID` / `QF_CLIENT_SECRET` (a backend app at dev-console.quran.foundation)
+  and `QF_ENV` (`production`, the default, or `prelive`, which only has surahs 1 and 2).
+  Their terms: re-sync at least every 7 days, show the content only inside the app,
+  credit Quran Foundation.
+- **Translations:** QuranEnc.com, re-downloaded when QuranEnc publishes a new version.
+  Their terms: unchanged text, credit QuranEnc and show the version.
+
+The first sync starts by itself when the API boots with empty tables (a few minutes;
+watch the `QuranSyncService` log lines). After that it runs every day at 03:20 UTC.
+`GET /v1/quran/status` shows what the server has.

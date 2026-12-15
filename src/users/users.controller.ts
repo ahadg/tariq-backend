@@ -1,5 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Post, Put, UseGuards } from '@nestjs/common';
 import { JwtGuard, UserId } from '../auth/jwt.guard';
+import { avatarUrl } from '../avatars/avatar-url';
+import { AvatarsService } from '../avatars/avatars.service';
 import { EntitlementService } from '../billing/entitlement.service';
 import { BuddiesService } from '../buddies/buddies.service';
 import { DeviceDto, NotificationSettingsDto, ProfileDto, TestPushDto } from '../buddies/dto';
@@ -19,15 +21,17 @@ export class UsersController {
     private readonly entitlements: EntitlementService,
     private readonly push: PushService,
     private readonly buddies: BuddiesService,
+    private readonly avatars: AvatarsService,
   ) {}
 
   @Get()
   async me(@UserId() userId: string) {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      select: { id: true, createdAt: true, displayName: true, timezone: true, identities: { select: { provider: true, email: true } } },
+      select: { id: true, createdAt: true, displayName: true, timezone: true, avatarAt: true, identities: { select: { provider: true, email: true } } },
     });
-    return { ...user, plus: await this.entitlements.status(userId) };
+    const { avatarAt, ...rest } = user;
+    return { ...rest, avatarUrl: avatarUrl(user.id, avatarAt), plus: await this.entitlements.status(userId) };
   }
 
   /** Name buddies see, and the phone's time zone (send it on every launch). */
@@ -86,6 +90,7 @@ export class UsersController {
   @HttpCode(204)
   async remove(@UserId() userId: string) {
     await this.prisma.user.delete({ where: { id: userId } });
+    await this.avatars.remove(userId).catch(() => {});
     await this.redis.del(`plus:${userId}`).catch(() => {});
   }
 }

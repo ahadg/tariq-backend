@@ -8,6 +8,8 @@ import { LiveService } from '../live/live.service';
 import { RedisService } from '../redis/redis.service';
 import { RelationsService } from '../social/relations.service';
 import { metric } from '../common/metrics';
+import { emitToUser } from '../common/realtime';
+import { avatarUrl } from '../avatars/avatar-url';
 import { DEED_DONE, DEED_NAME, type Deed } from './deeds';
 import { streakOf } from './streak';
 
@@ -80,6 +82,84 @@ export class BuddiesService {
     return pair;
   }
 
+  // ---- streak requests (instead of invite codes) ----
+
+  /** Asks `friendId` to keep streaks on `deeds`. If they already asked you, the
+   *  two requests meet and the streaks start at once. */
+  async requestStreak(userId: string, friendId: string, deeds: Deed[]) {
+    if (friendId === userId) throw new BadRequestException("You can't be your own buddy");
+    const friend = await this.prisma.user.findUnique({ where: { id: friendId }, select: { id: true } });
+    if (!friend || (await this.rel.isBlocked(userId, friendId))) throw new NotFoundException();
+    if (!(await this.entitlements.isPlus(friendId))) throw new ForbiddenException({ code: 'FRIEND_NOT_PLUS', message: 'Your friend needs Tariq Plus' });
+    const wanted = [...new Set(deeds)];
+    const theirs = await this.prisma.streakRequest.findUnique({ where: { fromId_toId: { fromId: friendId, toId: userId } } });
+    if (theirs) {
+      await this.prisma.streakRequest.update({ where: { id: theirs.id }, data: { deeds: [...new Set([...theirs.deeds, ...wanted])] } });
+      return { status: 'started' as const, buddy: await this.acceptStreak(userId, theirs.id) };
+    }
+    const req = await this.prisma.streakRequest.upsert({
+      where: { fromId_toId: { fromId: userId, toId: friendId } },
+      create: { fromId: userId, toId: friendId, deeds: wanted },
+      update: { deeds: wanted, createdAt: new Date() },
+    });
+    emitToUser(friendId, 'streakRequest', { requestId: req.id, fromId: userId });
+    const me = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { displayName: true } });
+    const list = wanted.map((d) => DEED_NAME[d] ?? d).join(', ');
+    await this.push
+      .send([{ userId: friendId, title: 'Streak request 🔥', body: `${nameOf(me.displayName)} wants to keep a streak with you: ${list}`, data: { type: 'streakRequest', fromId: userId } }])
+      .catch(() => {});
+    metric('buddy.requested');
+    return { status: 'sent' as const, requestId: req.id };
+  }
+
+  async streakRequests(userId: string) {
+    const blocked = new Set(await this.rel.blockedIds(userId));
+    const include = { from: { select: { id: true, displayName: true, avatarAt: true } }, to: { select: { id: true, displayName: true, avatarAt: true } } };
+    const [received, sent] = await Promise.all([
+      this.prisma.streakRequest.findMany({ where: { toId: userId }, include, orderBy: { createdAt: 'desc' }, take: 100 }),
+      this.prisma.streakRequest.findMany({ where: { fromId: userId }, include, orderBy: { createdAt: 'desc' }, take: 100 }),
+    ]);
+    const person = (u: { id: string; displayName: string | null; avatarAt: Date | null }) => ({ id: u.id, name: nameOf(u.displayName), avatarUrl: avatarUrl(u.id, u.avatarAt) });
+    return {
+      received: received.filter((r) => !blocked.has(r.fromId)).map((r) => ({ id: r.id, deeds: r.deeds, createdAt: r.createdAt, person: person(r.from) })),
+      sent: sent.filter((r) => !blocked.has(r.toId)).map((r) => ({ id: r.id, deeds: r.deeds, createdAt: r.createdAt, person: person(r.to) })),
+    };
+  }
+
+  /** Starts the streaks: adds the requested deeds to the pair (creating it if needed). */
+  async acceptStreak(userId: string, requestId: string) {
+    const req = await this.prisma.streakRequest.findUnique({ where: { id: requestId } });
+    if (!req || req.toId !== userId) throw new NotFoundException();
+    if (await this.rel.isBlocked(userId, req.fromId)) throw new NotFoundException();
+    if (!(await this.entitlements.isPlus(req.fromId))) throw new ForbiddenException({ code: 'FRIEND_NOT_PLUS', message: 'Your friend needs Tariq Plus' });
+    const [userAId, userBId] = [req.fromId, userId].sort();
+    const existing = await this.prisma.buddyPair.findUnique({ where: { userAId_userBId: { userAId, userBId } } });
+    if (!existing?.deeds.length) {
+      const count = await this.prisma.buddyPair.count({ where: { OR: [{ userAId: userId }, { userBId: userId }], NOT: { deeds: { isEmpty: true } } } });
+      if (count >= MAX_BUDDIES) throw new BadRequestException(`You can have up to ${MAX_BUDDIES} buddies`);
+    }
+    const deeds = [...new Set([...(existing?.deeds ?? []), ...req.deeds])];
+    const [pair] = await this.prisma.$transaction([
+      this.prisma.buddyPair.upsert({ where: { userAId_userBId: { userAId, userBId } }, create: { userAId, userBId, deeds }, update: { deeds } }),
+      this.prisma.streakRequest.deleteMany({ where: { OR: [{ fromId: req.fromId, toId: userId }, { fromId: userId, toId: req.fromId }] } }),
+      this.prisma.friendRequest.deleteMany({ where: { OR: [{ fromId: req.fromId, toId: userId }, { fromId: userId, toId: req.fromId }] } }),
+    ]);
+    emitToUser(req.fromId, 'streakAccepted', { friendId: userId });
+    emitToUser(userId, 'streakAccepted', { friendId: req.fromId });
+    const me = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { displayName: true } });
+    await this.push
+      .send([{ userId: req.fromId, title: 'Streak started 🔥', body: `${nameOf(me.displayName)} accepted. Your streaks together start today.`, data: { type: 'streakAccepted', friendId: userId } }])
+      .catch(() => {});
+    metric('buddy.paired');
+    return this.view(userId, pair.id);
+  }
+
+  /** Decline one you received, or take back one you sent. */
+  async removeStreakRequest(userId: string, requestId: string) {
+    const { count } = await this.prisma.streakRequest.deleteMany({ where: { id: requestId, OR: [{ toId: userId }, { fromId: userId }] } });
+    if (!count) throw new NotFoundException();
+  }
+
   // ---- what the app shows ----
 
   /** Each buddy, the deeds you share, and per deed: the streak and whether
@@ -88,7 +168,7 @@ export class BuddiesService {
     const me = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
     const pairs = await this.prisma.buddyPair.findMany({
       where: { OR: [{ userAId: userId }, { userBId: userId }] },
-      include: { userA: { select: { displayName: true } }, userB: { select: { displayName: true } } },
+      include: { userA: { select: { displayName: true, avatarAt: true } }, userB: { select: { displayName: true, avatarAt: true } } },
       orderBy: { createdAt: 'asc' },
     });
     if (!pairs.length) return { today: localDay(me.timezone), buddies: [] };
@@ -102,7 +182,7 @@ export class BuddiesService {
         const friend = p.userAId === friendId ? p.userA : p.userB;
         return {
           id: p.id,
-          friend: { id: friendId, name: nameOf(friend.displayName), online: online.has(friendId) },
+          friend: { id: friendId, name: nameOf(friend.displayName), avatarUrl: avatarUrl(friendId, friend.avatarAt), online: online.has(friendId) },
           since: p.createdAt,
           deeds: (p.deeds as Deed[]).map((deed) => {
             const mine = days.get(`${userId}:${deed}`) ?? new Set<string>();

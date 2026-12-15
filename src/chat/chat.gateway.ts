@@ -1,19 +1,21 @@
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { OnGatewayConnection, OnGatewayDisconnect, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
+import { OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import type { Server, Socket } from 'socket.io';
 import { EntitlementService } from '../billing/entitlement.service';
+import { setRealtimeServer } from '../common/realtime';
 import { RelationsService } from '../social/relations.service';
 
 /**
  * Live updates for the app while it's open. Connect with socket.io to
  * `wss://<domain>/ws` and `auth: { token: <access token> }`.
- * Server → app events: `message` { friendId, message } and `read` { friendId, at }.
+ * Server → app events: `message` { friendId, message }, `read` { friendId, at },
+ * `salam` { requestId, fromId } and `friendAccepted` { friendId }.
  * Sending goes through REST (POST /v1/chats/:friendId/messages), so it works
  * the same with or without a socket.
  */
 @WebSocketGateway({ path: '/ws', cors: { origin: true } })
-export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
   private readonly log = new Logger(ChatGateway.name);
 
@@ -22,6 +24,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly rel: RelationsService,
     private readonly entitlements: EntitlementService,
   ) {}
+
+  afterInit(server: Server) {
+    setRealtimeServer(server);
+  }
 
   async handleConnection(socket: Socket) {
     try {

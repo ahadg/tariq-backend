@@ -15,7 +15,8 @@
     "postinstall": "prisma generate",
     "test": "jest",
     "test:watch": "jest --watch",
-    "test:e2e": "jest --config test/jest-e2e.config.js --runInBand"
+    "test:e2e": "jest --config test/jest-e2e.config.js --runInBand",
+    "quran:sync": "nest build && node dist/quran/sync-cli.js"
   },
   "engines": {
     "node": ">=22"
