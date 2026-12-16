@@ -8,6 +8,7 @@
     "start": "node dist/main.js",
     "prestart:dev": "prisma generate",
     "start:dev": "nest start --watch",
+    "dev": "nest start --watch",
     "typecheck": "tsc --noEmit",
     "prisma:generate": "prisma generate",
     "db:migrate": "prisma migrate dev && prisma generate",

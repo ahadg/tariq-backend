@@ -70,9 +70,9 @@ All routes are under `/v1` except `/health`. Send `Authorization: Bearer <access
 | POST | `/friend-requests/:id/accept` | token + Plus | Become friends (a pair with no shared deeds). Pushes `{ type: 'friendAccepted' }` to the sender |
 | DELETE | `/friend-requests/:id` | token + Plus | Decline, or take back one you sent |
 | DELETE | `/friends/:id` | token + Plus | Unfriend (ends streaks and chat with them) |
-| POST / DELETE | `/users/:id/block` | token + Plus | Block (also ends the friendship) / unblock |
-| GET | `/blocks` | token + Plus | Users you blocked |
-| POST | `/reports` | token + Plus | `{ targetType: user \| post \| comment \| message, targetId, reason? }` |
+| POST / DELETE | `/users/:id/block` | token | Block (also ends the friendship and waiting requests) / unblock |
+| GET | `/blocks` | token | Users you blocked |
+| POST | `/reports` | token | `{ targetType: user \| post \| comment \| message, targetId, reason? }`. A reported post or comment is hidden from the person who reported it |
 | GET | `/posts?scope=friends\|ummah&before=&limit=` | token + Plus | `{ posts: [{ id, author: { id, name }, kind, text, visibility, createdAt, reactions: { ameen, jazak, mashallah }, myReactions, comments, mine }] }` |
 | POST | `/posts` | token + Plus | `{ kind: reflection \| dua \| milestone, text, visibility?: friends \| ummah }` (10 an hour) |
 | DELETE | `/posts/:id` | token + Plus | Your own post |
@@ -113,7 +113,8 @@ Reading `/sync` works for any signed-in user, so someone whose Plus lapsed can s
 - Friends are made with the same invite code as buddies: `POST /buddies/invites { deeds: [] }` makes plain friends, and `PATCH /buddies/:id` adds shared deeds later. `GET /buddies` is the friends list.
 - There is no "people nearby" or masjid search: that needs the user's location, so it's left out until you decide how to handle it.
 - Live updates: connect socket.io to the API with path `/ws` and `auth: { token: <accessToken> }` (Plus only). Events: `message { friendId, message }` and `read { friendId, at }`. While a socket is open the user shows as online and gets no message pushes.
-- Reports land in the `Report` table. Check it regularly (for example in Prisma Studio: `npx prisma studio`) until there's an admin screen.
+- Names, statuses, posts, comments and messages with abusive words are refused with 400 `WORDS_NOT_ALLOWED`. The list is in `src/social/word-filter.ts`.
+- Reports land in the `Report` table, with who was reported (`reportedId`) and a copy of the text (`content`). Apple expects reports to be acted on within 24 hours. Check it regularly (for example in Prisma Studio: `npx prisma studio`) until there's an admin screen.
 
 ### Friend streaks
 

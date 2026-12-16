@@ -15,6 +15,7 @@ export const SYNCED_KEYS = new Set([
   'tariq.devotion.v1', // Quran last read, bookmarks, Khatam plan, Quran days
   'tariq.khatam.v1', // completed Khatams
   'tariq.prayers.v1', // prayer history
+  'tariq.ramadan.v1', // Noor (the Ramadan app): fasts, Taraweeh, qada fasts, zakat al-fitr
   'tariq.tahajjud.v1', // Tahajjud nights
   'tariq.jannah.v1', // Gates of Jannah log
   'tariq.darajat.v1', // Darajat log

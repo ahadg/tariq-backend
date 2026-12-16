@@ -5,6 +5,7 @@ import { RelationsService } from '../social/relations.service';
 import { metric } from '../common/metrics';
 import { avatarUrl } from '../avatars/avatar-url';
 import { ChatGateway } from './chat.gateway';
+import { assertClean } from '../social/word-filter';
 
 const nameOf = (n?: string | null) => n || 'Tariq member';
 type Msg = { id: string; senderId: string; text: string; createdAt: Date };
@@ -61,6 +62,7 @@ export class ChatService {
   async send(userId: string, friendId: string, text: string) {
     const pair = await this.pairOrThrow(userId, friendId);
     if (await this.rel.isBlocked(userId, friendId)) throw new ForbiddenException();
+    assertClean(text);
     const m = await this.prisma.message.create({ data: { pairId: pair.id, senderId: userId, text: text.trim() } });
     metric('chat.message');
     // Sending counts as reading the chat up to now.

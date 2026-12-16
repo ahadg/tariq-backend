@@ -9,6 +9,7 @@ import { isTimeZone } from '../common/time';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { RedisService } from '../redis/redis.service';
+import { assertClean } from '../social/word-filter';
 
 const DEFAULT_SETTINGS = { friendDone: true, atRisk: true, atRiskTime: '21:30', morning: true, morningTime: '08:00', messages: true, sound: true, shareMode: 'ask' };
 
@@ -38,6 +39,7 @@ export class UsersController {
   @Put('profile')
   async profile(@UserId() userId: string, @Body() dto: ProfileDto) {
     if (dto.timezone && !isTimeZone(dto.timezone)) throw new BadRequestException('Unknown time zone');
+    assertClean(dto.displayName);
     return this.prisma.user.update({
       where: { id: userId },
       data: { displayName: dto.displayName?.trim(), timezone: dto.timezone },

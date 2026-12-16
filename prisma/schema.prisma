@@ -318,6 +318,9 @@ model Report {
   reporter   User     @relation(fields: [reporterId], references: [id], onDelete: Cascade)
   targetType String // user | post | comment | message
   targetId   String
+  /// Who wrote it, and a copy of the text: the original may be gone by the time it's reviewed.
+  reportedId String?   @db.Uuid
+  content    String?
   reason     String?
   createdAt  DateTime @default(now())
   resolvedAt DateTime?

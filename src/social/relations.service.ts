@@ -37,6 +37,12 @@ export class RelationsService {
     return (await this.prisma.block.count({ where: { OR: [{ blockerId: a, blockedId: b }, { blockerId: b, blockedId: a }] } })) > 0;
   }
 
+  /** Posts or comments this user reported. They stay hidden from them while we review. */
+  async reportedIds(userId: string, targetType: 'post' | 'comment') {
+    const rows = await this.prisma.report.findMany({ where: { reporterId: userId, targetType }, select: { targetId: true }, orderBy: { createdAt: 'desc' }, take: 1000 });
+    return rows.map((r) => r.targetId);
+  }
+
   // ---- online status (open chat socket) ----
 
   async setOnline(userId: string, delta: 1 | -1) {

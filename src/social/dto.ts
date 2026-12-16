@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsBoolean, IsIn, IsInt, IsISO8601, IsLatitude, IsLongitude, IsObject, IsOptional, IsString, Length, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsBoolean, IsIn, IsInt, IsISO8601, IsLatitude, IsLongitude, IsObject, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
 export const SHARE_KEYS = ['prayer', 'tahajjud', 'tasbih', 'quran', 'deeds'] as const;
 type ShareKey = (typeof SHARE_KEYS)[number];
@@ -26,7 +26,7 @@ export class PublicProfileDto {
 
 export class ReportDto {
   @IsIn(['user', 'post', 'comment', 'message']) targetType: 'user' | 'post' | 'comment' | 'message';
-  @IsString() @MaxLength(64) targetId: string;
+  @IsUUID() targetId: string;
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
 }
 

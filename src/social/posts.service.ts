@@ -4,6 +4,7 @@ import { RelationsService } from './relations.service';
 import { avatarUrl } from '../avatars/avatar-url';
 import type { CreatePostDto } from './dto';
 import { metric } from '../common/metrics';
+import { assertClean } from './word-filter';
 
 const KINDS = ['ameen', 'jazak', 'mashallah'] as const;
 const nameOf = (n?: string | null) => n || 'Tariq member';
@@ -17,13 +18,13 @@ export class PostsService {
 
   /** "friends": your posts and your friends'. "ummah": every member's ummah posts. Newest first. */
   async feed(userId: string, scope: 'friends' | 'ummah' = 'friends', before?: string, limit = 30) {
-    const [friends, blocked] = await Promise.all([this.rel.friendIds(userId), this.rel.blockedIds(userId)]);
+    const [friends, blocked, reported] = await Promise.all([this.rel.friendIds(userId), this.rel.blockedIds(userId), this.rel.reportedIds(userId, 'post')]);
     const where =
       scope === 'ummah'
         ? { visibility: 'ummah', userId: { notIn: blocked } }
         : { userId: { in: [userId, ...friends.filter((f) => !blocked.includes(f))] } };
     const posts = await this.prisma.post.findMany({
-      where: { ...where, ...(before ? { createdAt: { lt: new Date(before) } } : {}) },
+      where: { ...where, id: { notIn: reported }, ...(before ? { createdAt: { lt: new Date(before) } } : {}) },
       orderBy: { createdAt: 'desc' },
       take: Math.min(limit, 50),
       include: { user: { select: { displayName: true, avatarAt: true } }, _count: { select: { comments: true } } },
@@ -32,6 +33,7 @@ export class PostsService {
   }
 
   async create(userId: string, dto: CreatePostDto) {
+    assertClean(dto.text);
     const post = await this.prisma.post.create({
       data: { userId, kind: dto.kind, text: dto.text.trim(), visibility: dto.visibility ?? 'friends' },
       include: { user: { select: { displayName: true, avatarAt: true } }, _count: { select: { comments: true } } },
@@ -61,9 +63,9 @@ export class PostsService {
 
   async comments(userId: string, postId: string) {
     await this.visible(userId, postId);
-    const blocked = await this.rel.blockedIds(userId);
+    const [blocked, reported] = await Promise.all([this.rel.blockedIds(userId), this.rel.reportedIds(userId, 'comment')]);
     const rows = await this.prisma.comment.findMany({
-      where: { postId, userId: { notIn: blocked } },
+      where: { postId, userId: { notIn: blocked }, id: { notIn: reported } },
       orderBy: { createdAt: 'asc' },
       take: 200,
       include: { user: { select: { displayName: true, avatarAt: true } } },
@@ -72,6 +74,7 @@ export class PostsService {
   }
 
   async comment(userId: string, postId: string, text: string) {
+    assertClean(text);
     await this.visible(userId, postId);
     const c = await this.prisma.comment.create({ data: { postId, userId, text: text.trim() }, include: { user: { select: { displayName: true, avatarAt: true } } } });
     return { id: c.id, author: { id: userId, name: nameOf(c.user.displayName), avatarUrl: avatarUrl(userId, c.user.avatarAt) }, text: c.text, createdAt: c.createdAt, mine: true };

@@ -5,6 +5,7 @@ import { env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import type { VerifiedIdentity } from './identity-verifier.service';
 import { hashPassword, verifyPassword } from './password';
+import { assertClean } from '../social/word-filter';
 
 const DAY = 24 * 60 * 60 * 1000;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -40,6 +41,7 @@ export class AuthService {
 
   /** New account with email and password. The address isn't verified yet. */
   async emailSignUp(email: string, password: string, name?: string, deviceName?: string): Promise<Tokens> {
+    assertClean(name);
     const subject = normalizeEmail(email);
     const taken = await this.prisma.identity.findUnique({ where: { provider_subject: { provider: 'email', subject } } });
     if (taken) throw new ConflictException(EMAIL_TAKEN);
