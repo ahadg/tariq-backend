@@ -26,7 +26,7 @@ export const env = {
   /** Secret REST API key, used to re-check a subscriber on demand. Optional. */
   revenueCatApiKey: process.env.REVENUECAT_API_KEY ?? '',
   /** RevenueCat entitlement id that means Tariq Plus. */
-  plusEntitlement: process.env.PLUS_ENTITLEMENT_ID ?? 'plus',
+  plusEntitlement: process.env.PLUS_ENTITLEMENT_ID ?? 'tariq_pro',
   /** Web origins allowed to call the API from a browser (Expo web, an admin page).
    *  The phone apps don't need this. In development, localhost is always allowed. */
   corsOrigins: list(process.env.CORS_ORIGINS),
